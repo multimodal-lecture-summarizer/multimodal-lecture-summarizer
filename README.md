@@ -26,10 +26,6 @@ VIDEO-SUMMARIZATION-SYSTEM/
 │   ├── modules/visual/             # 🧑 NGƯỜI 2: PySceneDetect, CLIP, BLIP-2
 │   ├── modules/fusion/             # 🧑 NGƯỜI 3: LangChain, LLM Prompts, ChromaDB RAG
 │   └── tasks.py                    # Celery Tasks kết nối 3 modules
-├── experiments/                    # Nghiên cứu và ablation studies
-│   ├── notebooks/                  # Jupyter Notebooks test mô hình
-│   ├── evaluation/                 # Script tính WER, ROUGE-L, BERTScore
-│   └── datasets/                   # CHÚ Ý: .gitignore, chỉ sample data
 ├── docs/                           # Tài liệu dự án
 │   ├── architecture/               # Biểu đồ luồng dữ liệu, HTML reports
 │   └── current-system-architecture.md # Kiến trúc hệ thống mới nhất
@@ -46,7 +42,7 @@ VIDEO-SUMMARIZATION-SYSTEM/
 | Audio | Nhận dạng lời nói + word timestamp | `en`: Qwen3-ASR 0.6B + Qwen3-ForcedAligner (mặc định, lỗi thì lùi về Faster-Whisper). `vi`: Faster-Whisper `small`. `auto`: nhận diện ngôn ngữ trước rồi chọn engine. Đặt `ASR_ENGLISH_BACKEND=whisper` để luôn dùng Faster-Whisper. |
 | Speaker | Gán người nói khi có token | pyannote 3.1 chỉ chạy nếu có `HF_TOKEN`. Không có token thì `diarization_status=skipped`, không gán speaker giả. |
 | Visual | Phát hiện cảnh, trích keyframe | PySceneDetect `ContentDetector` (mặc định); bộ nhận biết slide khi đặt `SCENE_SEGMENTER=slide` |
-| Semantic | OCR slide, hiểu nội dung ảnh | PaddleOCR, CLIP, Florence-2 (CPU); RT-DETR-R18vd + BoT-SORT (tắt mặc định, bật bằng `ENABLE_OBJECT_TRACKING=true`) |
+| Semantic | OCR slide, hiểu nội dung ảnh | PaddleOCR, CLIP, Florence-2 (CPU); RT-DETR-R18vd + BoT-SORT (bật mặc định, tắt bằng `ENABLE_OBJECT_TRACKING=false`) |
 | Timeline | Alignment, chia chương, RAG | ChromaDB, cross-modal matching |
 | Text | Tóm tắt | Đầu ra `en` có GPU: LED, transcript xen OCR (`LED_INCLUDE_OCR`). Trường hợp còn lại: LLM qua OpenRouter hoặc Groq. LLM lỗi: tóm tắt trích xuất dự phòng. |
 
@@ -117,7 +113,6 @@ TVSum không thuộc benchmark hiện tại; phần mô tả về bộ này tron
 | [docs/SPRINT_QUALITY_DEPLOYMENT.md](docs/SPRINT_QUALITY_DEPLOYMENT.md) | Báo cáo Quality Gates & Sprint Stack (S1–S10) |
 | [docs/STACK_COMPARISON.md](docs/STACK_COMPARISON.md) | So sánh Local GPU vs API vs Hybrid |
 | [docs/DATASET_EDA.md](docs/DATASET_EDA.md) | CHƯƠNG 4: THỰC NGHIỆM VÀ ĐÁNH GIÁ HỆ THỐNG (TEDLIUM & TVSum, tài liệu lịch sử) |
-| [docs/BENCHMARK.md](docs/BENCHMARK.md) | Khung benchmark trên video thực tế |
 | [docs/florence-2-cpu-reproducibility.md](docs/florence-2-cpu-reproducibility.md) | Nguyên nhân Florence-2 sinh text rác trên CPU và giải pháp tái lập Windows/Linux |
 
 ## 6. Cấu hình Stack

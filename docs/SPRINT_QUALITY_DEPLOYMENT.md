@@ -304,7 +304,7 @@ flowchart TB
 | Mục | Liên kết |
 |---|---|
 | Kiến trúc tổng thể | [current-system-architecture.md](./current-system-architecture.md) |
-| Benchmark metrics | [BENCHMARK.md](./BENCHMARK.md) |
+| Benchmark metrics | `benchmark/docs/BENCHMARK.md` (repo `benchmark/`) |
 | Florence CPU/GPU | [florence-2-cpu-reproducibility.md](./florence-2-cpu-reproducibility.md) |
 | Sprint code | `experiments/pipeline/sprints.py` |
 | Quality gates | `experiments/pipeline/quality_gates.py` |

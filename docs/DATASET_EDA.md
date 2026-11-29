@@ -27,7 +27,7 @@ Thời lượng của phân đoạn phản ánh cách các câu thuyết trình 
 * **Thời lượng ngắn nhất (Min)**: $1.03$ giây
 * **Thời lượng dài nhất (Max)**: $23.57$ giây
 
-![Phân phối thời lượng phân đoạn TED-LIUM](../experiments/images/tedlium_durations.png)
+![Phân phối thời lượng phân đoạn TED-LIUM](images/tedlium_durations.png)
 
 > [!NOTE]
 > Hơn 50% các mẫu phân đoạn nằm trong khoảng ngắn từ **7.25 giây đến 12.44 giây** (phạm vi 25% - 75%). Điều này cho thấy VAD (Voice Activity Detection) sẽ phải xử lý các điểm dừng/ngắt giọng với tần suất rất cao.
@@ -39,7 +39,7 @@ Tốc độ nói được đo bằng số từ trên giây (**Words Per Second -
 * **Tốc độ nói nhỏ nhất (Min)**: $0.89$ WPS (Nói rất chậm/ngắt quãng)
 * **Tốc độ nói lớn nhất (Max)**: $4.64$ WPS (Nói rất nhanh/dồn dập)
 
-![Phân phối tốc độ nói (WPS) TED-LIUM](../experiments/images/tedlium_wps.png)
+![Phân phối tốc độ nói (WPS) TED-LIUM](images/tedlium_wps.png)
 
 > [!IMPORTANT]
 > Tốc độ nói trung bình ~3.08 WPS là một thử thách đối với các mô hình STT (Speech-to-Text) truyền thống. Người nói quá nhanh (>4 WPS) dễ gây ra lỗi nuốt từ (deletion error), trong khi người nói quá chậm (<1.5 WPS) dễ dẫn đến lỗi lặp/thêm từ (insertion error). Do đó hệ thống dùng Faster-Whisper với mốc thời gian từng từ để giữ transcript bám đúng chỗ nói.
@@ -69,7 +69,7 @@ TVSum chứa các video YouTube thuộc nhiều chủ đề khác nhau. Mỗi kh
 * **Điểm quan trọng trung bình**: $2.7661 \pm 0.4431$ (trên thang điểm 5.0)
 * **Độ lệch đồng thuận trung bình (Annotator Consensus Std Dev)**: $0.8190$
 
-![Phân phối điểm số và độ lệch đồng thuận TVSum](../experiments/images/tvsum_scores.png)
+![Phân phối điểm số và độ lệch đồng thuận TVSum](images/tvsum_scores.png)
 
 > [!TIP]
 > Độ lệch đồng thuận $0.8190$ cho thấy có sự khác biệt tương đối lớn trong cảm nhận của con người về độ quan trọng của các khung hình, phản ánh tính chủ quan trong bài toán tóm tắt video.
@@ -80,7 +80,7 @@ TVSum chứa các video YouTube thuộc nhiều chủ đề khác nhau. Mỗi kh
 * **Ngưỡng $\ge 4.0$ (Độ quan trọng cao)**: Chỉ giữ lại **3.42%** số lượng khung hình.
 * **Ngưỡng $\ge 4.5$ (Độ quan trọng cực cao)**: Chỉ giữ lại **0.17%** số lượng khung hình.
 
-![Tỷ lệ chọn khung hình khóa theo ngưỡng điểm TVSum](../experiments/images/tvsum_thresholds.png)
+![Tỷ lệ chọn khung hình khóa theo ngưỡng điểm TVSum](images/tvsum_thresholds.png)
 
 ### 4.3.4 Ý nghĩa đối với Thiết kế Bộ Tóm tắt Hình ảnh (Visual Summarizer)
 * Điểm số trung bình chủ yếu tập trung quanh mức trung vị $2.5 - 3.0$. Việc áp dụng một ngưỡng cứng (ví dụ: $\ge 4.0$) sẽ khiến summary video quá ngắn và mất thông tin.

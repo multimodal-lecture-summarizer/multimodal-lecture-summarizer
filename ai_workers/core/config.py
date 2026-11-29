@@ -80,12 +80,12 @@ class WorkerSettings(BaseSettings):
     OCR_MAX_BLOCKS_PER_SCENE: int = 200
 
     # Object Detection & Tracking module: RT-DETR-R18vd (detector) + BoT-SORT (tracker), the models
-    # the benchmark selected (benchmark/docs/BENCHMARK.md, 03a detection and 03b tracking). Off by
-    # default: COCO classes mislabel slide frames (book, stop sign, tv...) and the stage took about
-    # 60% of a job's time on slide lectures; the slide-element detector below covers slides. When
-    # enabled, the detector weights are fetched and loaded at worker start-up (resident with the
-    # other visual models) so no job pays for them. Set ENABLE_OBJECT_TRACKING=true to turn it on.
-    ENABLE_OBJECT_TRACKING: bool = False
+    # the benchmark selected (benchmark/docs/BENCHMARK.md, 03a detection and 03b tracking). On by
+    # default; the detector weights are fetched and loaded at worker start-up (resident with the
+    # other visual models) so no job pays for them. Known cost: COCO classes can mislabel slide
+    # frames (book, stop sign, tv...) and the stage took about 60% of a job's time on slide
+    # lectures. Set ENABLE_OBJECT_TRACKING=false to skip it.
+    ENABLE_OBJECT_TRACKING: bool = True
     OBJECT_DETECTOR_MODEL: str = "PekingU/rtdetr_r18vd"
     # Boxes reported downstream need this confidence (some classes need more, see HIGH_CONF_CLASSES).
     OBJECT_CONF_THRESHOLD: float = 0.40
@@ -120,6 +120,11 @@ class WorkerSettings(BaseSettings):
     LED_MODEL_REVISION: str = "0f8b26971c44af9d4e21edd17ccb5e000f22dac1"
     # Interleave cleaned slide OCR into the LED input; false restores transcript-only input.
     LED_INCLUDE_OCR: bool = True
+    # Minimum new tokens for LED's final note only (map/reduce notes unchanged); 0 = benchmarked v1 profile.
+    # tib-summ-v2 picks the value on its dev split.
+    LED_MIN_NEW_TOKENS: int = 0
+    # true: cut LED output with summary_delivery.deliver (the tib-summ-v2 rule); false: legacy sentence_prefix.
+    SUMMARY_DELIVERY_V2: bool = False
 
     # Fusion module
     LLM_PROVIDER: str = "openai"

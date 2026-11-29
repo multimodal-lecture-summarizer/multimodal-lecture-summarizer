@@ -21,8 +21,6 @@ storage/
 *.pt
 *.bin
 *.onnx
-!benchmarks/models/
-!benchmarks/data/cached_features/*.pt
 
 # Videos (large files)
 /videos/
@@ -32,13 +30,6 @@ storage/
 .idea/
 .vscode/
 
-# Experiments datasets (large)
-experiments/datasets/*
-!experiments/datasets/.gitkeep
-!experiments/datasets/eduviqa/
-experiments/datasets/eduviqa/*
-!experiments/datasets/eduviqa/*.json
-
 # Docker
 postgres_data/
 
@@ -46,12 +37,7 @@ postgres_data/
 .DS_Store
 Thumbs.db
 
-# Benchmarks & probes caches
-benchmarks/official_datasets/
-benchmarks/data/cached_features/*
-!benchmarks/data/cached_features/*.pt
-!benchmarks/data/cached_features/manifest.json
-!benchmarks/data/*.py
+# Probe caches
 plans/**/probes/cache/
 
 # Videos downloaded for the Colab batch notebook (ai_workers/batch_download_videos.py)

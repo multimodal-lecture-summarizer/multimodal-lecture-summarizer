@@ -2,6 +2,8 @@
 
 Tài liệu tổng hợp kết quả **so sánh model vs model** cho pipeline **Multimodal Lecture Summarizer**.
 
+> **Tài liệu lịch sử.** Các script `experiments/...` nhắc tới bên dưới đã được gỡ khỏi repo app ngày 29/11/2026 (vẫn còn trong lịch sử git). Giao thức và kết quả benchmark hiện hành nằm ở repo `benchmark/`, file `benchmark/docs/BENCHMARK.md`.
+
 **Nguyên tắc:**
 - Chỉ đưa metric có file nguồn và script sinh ra.
 - Stage **TBD** hoặc chưa A/B → ghi rõ, không suy đoán từ benchmark ngoài.
@@ -262,7 +264,7 @@ python experiments/scripts/run_eval_tables.py `
 | [`docs/EVAL_TABLES.md`](EVAL_TABLES.md) | Khung bảng luận văn, lệnh CLI |
 | [`docs/DATASET_EDA.md`](DATASET_EDA.md) | EDA TED-LIUM + TVSum |
 | [`docs/current-system-architecture.md`](current-system-architecture.md) | Kiến trúc pipeline hiện tại |
-| [`experiments/evaluation/model_compare.py`](../experiments/evaluation/model_compare.py) | Production registry + compare helpers |
+| `experiments/evaluation/model_compare.py` (đã gỡ, xem lịch sử git) | Production registry + compare helpers |
 
 ---
 
