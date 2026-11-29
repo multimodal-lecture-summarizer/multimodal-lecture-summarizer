@@ -33,6 +33,8 @@ REDUCE_TOKENS = 256
 FINAL_TOKENS = 768
 SEPARATOR = "\n\n"
 MAX_DEPTH = 8
+# Decoding of the benchmarked led-ngram3 profile; tib-summ-v2 checks it against its protocol.
+DECODE = {"do_sample": False, "num_beams": 4, "no_repeat_ngram_size": 3}
 # Benchmark S/M/L word views (120/240) and the 350-word delivery cap.
 WORD_CAPS = {"short": 120, "medium": 240, "detailed": 350}
 
@@ -182,7 +184,7 @@ class LedModel:
     def encode(self, text: str) -> list[int]:
         return self.tokenizer.encode(text, add_special_tokens=False)
 
-    def generate(self, ids: list[int], max_new_tokens: int) -> str:
+    def generate(self, ids: list[int], max_new_tokens: int, min_new_tokens: int = 0) -> str:
         torch = self._torch
         wrapped = self.tokenizer.build_inputs_with_special_tokens(ids)
         padded = math.ceil(len(wrapped) / PADDING_MULTIPLE) * PADDING_MULTIPLE
@@ -191,15 +193,16 @@ class LedModel:
         attention_mask = torch.tensor([[1] * len(wrapped) + [0] * padding], device="cuda")
         global_attention_mask = torch.zeros_like(input_ids)
         global_attention_mask[:, 0] = 1
+        # min_new_tokens is passed only when set, so the default call is exactly the benchmarked profile.
+        length = {"min_new_tokens": min_new_tokens} if min_new_tokens > 0 else {}
         with torch.no_grad():
             output = self.model.generate(
                 input_ids=input_ids,
                 attention_mask=attention_mask,
                 global_attention_mask=global_attention_mask,
-                do_sample=False,
-                num_beams=4,
-                no_repeat_ngram_size=3,
                 max_new_tokens=max_new_tokens,
+                **DECODE,
+                **length,
             )
         return self.tokenizer.decode(output[0], skip_special_tokens=True)
 
@@ -280,9 +283,15 @@ def build_led_result(
     generate_calls = [0]
     last_note: dict[str, int] = {}
 
+    min_final = max(0, int(worker_settings.LED_MIN_NEW_TOKENS or 0))
+
     def counted_generate(ids: list[int], max_new_tokens: int) -> str:
         generate_calls[0] += 1
-        text = led.generate(ids, max_new_tokens)
+        # The minimum length applies to the final note only (the call with the final token budget).
+        if min_final and max_new_tokens == FINAL_TOKENS:
+            text = led.generate(ids, max_new_tokens, min_new_tokens=min(min_final, FINAL_TOKENS))
+        else:
+            text = led.generate(ids, max_new_tokens)
         # Re-encoded length is close to the generated token count; near the budget means LED
         # ran out of tokens instead of stopping on its own end-of-sequence token.
         last_note.update(input_tokens=len(ids), output_tokens=len(led.encode(text)), budget=max_new_tokens)
@@ -332,8 +341,18 @@ def build_led_result(
         )
 
     word_cap = WORD_CAPS.get(length_key, WORD_CAPS["medium"])
-    summary = sentence_prefix(raw, word_cap)
-    _say(describe_raw(raw, summary, word_cap))
+    if worker_settings.SUMMARY_DELIVERY_V2:
+        from ai_workers.modules.summarization.summary_delivery import deliver
+
+        try:
+            delivered = deliver(raw, word_cap)
+        except ValueError:
+            delivered = {"text": "", "flags": {}}
+        summary = delivered["text"]
+        _say(f"{describe_raw(raw, summary, word_cap)} Cờ delivery v2: {delivered['flags']}")
+    else:
+        summary = sentence_prefix(raw, word_cap)
+        _say(describe_raw(raw, summary, word_cap))
     if not summary:
         _say("LED trả về bản tóm tắt rỗng, chuyển sang LLM.")
         return None
