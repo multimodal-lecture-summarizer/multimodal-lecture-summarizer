@@ -13,7 +13,7 @@ Thư mục này chứa tất cả các tài liệu kỹ thuật, kiến trúc, n
 | 📊 **[MODEL_SELECTION_README.md](./MODEL_SELECTION_README.md)** | Báo cáo lựa chọn mô hình Multi-Model (WhisperX, Florence-2 vs BLIP, PaddleOCR) dựa trên số liệu thực nghiệm đo đạc thực tế. |
 | ✅ **[SPRINT_QUALITY_DEPLOYMENT.md](./SPRINT_QUALITY_DEPLOYMENT.md)** | Báo cáo triển khai Quality Gates & Sprint Stack (S1–S10): làm mịn chương mục, làm giàu OCR, lọc keyframe có căn cứ ngữ cảnh. |
 | ⚖️ **[STACK_COMPARISON.md](./STACK_COMPARISON.md)** | Phân tích và so sánh chi phí, latency, yêu cầu phần cứng giữa các stack triển khai: Local GPU vs Cloud API vs Hybrid. |
-| 🧪 **[BENCHMARK.md](./BENCHMARK.md)** | Khung benchmark và quy trình đo lường hiệu năng hệ thống (WER, CER, F1, ROUGE, BERTScore) trên video thực tế. |
+| 🧪 **Benchmark** | Giao thức và kết quả benchmark nằm ở repo `benchmark/` cùng cấp, file `benchmark/docs/BENCHMARK.md`. |
 | 📋 **[EVAL_TABLES.md](./EVAL_TABLES.md)** | Khung đánh giá bảng luận văn (pipeline AI không gồm RAG/Q&A): metrics, runner và script tổng hợp. |
 | 📊 **[DATASET_EDA.md](./DATASET_EDA.md)** | Báo cáo phân tích khám phá dữ liệu (EDA) chi tiết cho hai tập dữ liệu chuẩn TED-LIUM và TVSum. |
 | 📖 **[ROADMAP_EVALUATION.md](./ROADMAP_EVALUATION.md)** | Đánh giá lộ trình triển khai đề tài luận văn, phân tích tính khả thi và khảo sát chi tiết các mô hình SOTA từ tạp chí/hội nghị lớn. |

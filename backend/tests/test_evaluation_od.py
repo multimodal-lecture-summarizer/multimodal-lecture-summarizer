@@ -302,9 +302,8 @@ class TestObjectDetectionEvaluation(unittest.TestCase):
         self.assertEqual(res.data[0].od_map50, 0.89)
 
     def test_ground_truth_sample_file_validity(self):
-        # Verify benchmarks/object_detection_gt_sample.json exists and adheres to schema
-        base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        gt_path = os.path.join(base_dir, "benchmarks", "object_detection_gt_sample.json")
+        # Verify the ground-truth fixture exists and adheres to schema
+        gt_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fixtures", "object_detection_gt_sample.json")
         self.assertTrue(os.path.exists(gt_path), f"File {gt_path} not found")
 
         with open(gt_path, "r", encoding="utf-8") as f:
