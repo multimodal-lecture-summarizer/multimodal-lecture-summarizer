@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class WorkerSettings(BaseSettings):
@@ -142,7 +142,7 @@ class WorkerSettings(BaseSettings):
     ANTHROPIC_API_KEY: str = ""
     GROQ_API_KEY: str = ""
     OPENROUTER_API_KEY: str = ""
-    OPENROUTER_MODEL: str = "qwen/qwen-2.5-7b-instruct"
+    OPENROUTER_MODEL: str = "meta-llama/llama-3.3-70b-instruct"
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
     HF_TOKEN: str = ""
     ASSEMBLYAI_API_KEY: str = ""
@@ -159,10 +159,11 @@ class WorkerSettings(BaseSettings):
     OUTPUT_DIR: str = "./outputs"
     CACHE_DIR: str = "./cache"
 
-    class Config:
-        env_file = ["backend/.env", ".env"]
-        case_sensitive = True
-        extra = "ignore"
+    model_config = SettingsConfigDict(
+        env_file=["backend/.env", ".env"],
+        case_sensitive=True,
+        extra="ignore",
+    )
 
 
 worker_settings = WorkerSettings()

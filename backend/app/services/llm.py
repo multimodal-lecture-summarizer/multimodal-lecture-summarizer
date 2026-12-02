@@ -12,25 +12,31 @@ class LLMService:
 
     def __init__(self):
         self.openrouter_key = settings.OPENROUTER_API_KEY
-        self.openrouter_model = settings.OPENROUTER_MODEL or "qwen/qwen-2.5-7b-instruct"
+        configured_or_model = settings.OPENROUTER_MODEL or "meta-llama/llama-3.3-70b-instruct"
+        if configured_or_model.strip().lower() == "qwen/qwen-2.5-7b-instruct":
+            configured_or_model = "meta-llama/llama-3.3-70b-instruct"
+        self.openrouter_model = configured_or_model
         self.openrouter_url = f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/chat/completions"
         self.openrouter_enabled = bool(
             self.openrouter_key and not self.openrouter_key.startswith("sk-or-v1-your")
         )
 
         self.groq_key = settings.GROQ_API_KEY
-        self.groq_model = settings.GROQ_MODEL or "llama-3.1-8b-instant"
+        configured_groq_model = settings.GROQ_MODEL or "llama-3.3-70b-versatile"
+        if configured_groq_model.strip().lower() in ("llama3-8b-8192", "llama3-70b-8192"):
+            configured_groq_model = "llama-3.3-70b-versatile"
+        self.groq_model = configured_groq_model
         self.groq_url = "https://api.groq.com/openai/v1/chat/completions"
         self.groq_enabled = bool(self.groq_key and not self.groq_key.startswith("gsk_your"))
 
-        # Fallback models list for OpenRouter
-        self.openrouter_models = [
+        # Fallback models list for OpenRouter (deduplicated, strongest first)
+        raw_or_models = [
             self.openrouter_model,
-            "qwen/qwen-2.5-7b-instruct",
             "meta-llama/llama-3.3-70b-instruct",
             "deepseek/deepseek-chat",
-            "mistralai/mistral-small-24b-instruct-2501"
+            "mistralai/mistral-small-24b-instruct-2501",
         ]
+        self.openrouter_models = list(dict.fromkeys(m for m in raw_or_models if m))
 
         if self.openrouter_enabled:
             logger.info(f"OpenRouter API initialized (Primary model: {self.openrouter_model}).")

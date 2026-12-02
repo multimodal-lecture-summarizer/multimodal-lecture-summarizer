@@ -240,7 +240,7 @@ def resummarize_video(
         elif target_len == "medium":
             is_valid_cache = v_words >= 90
         else:
-            is_valid_cache = v_words >= 25
+            is_valid_cache = bool((v_data.get("summary_text") or "").strip()) and v_words >= 5
 
     if is_valid_cache:
         variant = variants[target_len]
