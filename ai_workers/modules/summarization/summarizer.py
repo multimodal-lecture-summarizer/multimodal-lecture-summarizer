@@ -600,15 +600,18 @@ class Summarizer:
         self.groq_key = worker_settings.GROQ_API_KEY or os.getenv("GROQ_API_KEY", "")
         self.api_key = self.openrouter_key or self.groq_key
 
-        configured_model = worker_settings.OPENROUTER_MODEL or "qwen/qwen-2.5-7b-instruct"
-        if "nemotron" in configured_model.lower() and ":free" in configured_model.lower():
-            configured_model = "qwen/qwen-2.5-7b-instruct"
+        configured_model = worker_settings.OPENROUTER_MODEL or "meta-llama/llama-3.3-70b-instruct"
+        if (
+            ("nemotron" in configured_model.lower() and ":free" in configured_model.lower())
+            or configured_model.strip().lower() == "qwen/qwen-2.5-7b-instruct"
+        ):
+            configured_model = "meta-llama/llama-3.3-70b-instruct"
 
         raw_models = [
             configured_model,
-            "qwen/qwen-2.5-7b-instruct",
             "meta-llama/llama-3.3-70b-instruct",
             "deepseek/deepseek-chat",
+            "mistralai/mistral-small-24b-instruct-2501",
         ]
         seen_models = set()
         self.openrouter_models = []
@@ -618,9 +621,8 @@ class Summarizer:
                 self.openrouter_models.append(m)
 
         self.groq_models = [
-            "llama-3.1-8b-instant",
             "llama-3.3-70b-versatile",
-            "llama3-70b-8192",
+            "llama-3.1-8b-instant",
         ]
 
         # Initialize dedicated LLM clients with resilience settings
