@@ -97,7 +97,8 @@ Cấu hình trên Colab: `FLORENCE_DEVICE=cuda` (caption nhanh hơn, nhưng toke
 
 ## 5. Giới hạn cần biết
 
-- Colab Pro: session tối đa 12 giờ, có idle timeout, GPU không được bảo đảm. Cần mở lại notebook mỗi session; cài đặt mất vài phút.
+- Colab Pro: session tối đa 12 giờ, có idle timeout, GPU không được bảo đảm. Cần mở lại notebook mỗi session; cài đặt mất vài phút. Cell cài đặt in thời gian từng bước (`[Cài đặt] <bước>: Ns`). Nó chỉ cài `ai_workers/requirements.txt`, vì worker không dùng gói nào của backend.
+- Cache model: worker đọc model ở ổ local `/content/mls-cache`, không đọc trực tiếp từ Drive vì đọc qua Drive chậm. Khi mount Drive, cell cài đặt chép `MyDrive/mls-cache` xuống ổ local, chạy song song với bước cài gói. Sau khi worker tải sẵn model xong (`[Prefetch] Finished`) và sau mỗi job, notebook chép các model mới tải lên lại Drive ở luồng nền (log `Đồng bộ cache ...`). `job_timings.csv` vẫn được ghi trên Drive. Cache này còn chứa trọng số Florence-2: Git LFS lưu object ở `mls-cache/git-lfs` (`lfs.storage`), nên `git lfs pull` chỉ tải khi file trong repo đổi. Cache cũng chứa model PaddleOCR: `~/.paddleocr` là symlink trỏ tới `mls-cache/paddleocr`. Chỉ có môi trường Python là cài lại mỗi session.
 - Điều khoản Colab cấm chạy distributed worker trên runtime free không còn compute unit. Gói Pro có compute unit thì được.
 - Link YouTube cần worker local đang chạy (queue `celery`) để tải trước; nếu worker này tắt, job nằm chờ ở queue cho tới khi nó bật lại. YouTube vẫn có thể chặn cả IP local.
 - Video từ link YouTube hiện chỉ đạt 360p: các định dạng cao hơn bị 403 sau khoảng 1 MB vì `yt-dlp` không có PO Token. Chữ nhỏ trên slide có thể khó OCR; khi cần chất lượng cao, hãy upload file thay vì dán link.
