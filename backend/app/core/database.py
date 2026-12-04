@@ -195,6 +195,15 @@ def initialize_database_data():
 
                 # Backfill any null standard values and user preferences
                 conn.execute(text("UPDATE users SET output_language = 'en' WHERE output_language IS NULL;"))
+                # One-time switch of every existing account to English: only English output gets the LED
+                # summary. The marker row keeps a later choice of 'vi' from being overwritten on restart.
+                conn.execute(text("CREATE TABLE IF NOT EXISTS app_migrations (name VARCHAR(100) PRIMARY KEY);"))
+                marker = "users_output_language_en"
+                done = conn.execute(text("SELECT 1 FROM app_migrations WHERE name = :name"), {"name": marker}).first()
+                if not done:
+                    switched = conn.execute(text("UPDATE users SET output_language = 'en' WHERE output_language <> 'en';"))
+                    conn.execute(text("INSERT INTO app_migrations (name) VALUES (:name)"), {"name": marker})
+                    logger.info(f"Migrating database: switched {switched.rowcount} user(s) to output_language='en'.")
                 conn.execute(text("UPDATE video_standards SET allowed_codecs = '[\"h264\", \"hevc\"]' WHERE allowed_codecs IS NULL;"))
                 conn.execute(text("UPDATE video_standards SET min_width = 640 WHERE min_width IS NULL;"))
                 conn.execute(text("UPDATE video_standards SET min_height = 360 WHERE min_height IS NULL;"))
