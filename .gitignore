@@ -43,3 +43,6 @@ plans/**/probes/cache/
 # Videos downloaded for the Colab batch notebook (ai_workers/batch_download_videos.py)
 batch_videos/
 videos.zip
+
+# Local SQLite fallback database (user accounts); each machine keeps its own
+backend/local.db
