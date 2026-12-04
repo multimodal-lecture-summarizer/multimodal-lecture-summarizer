@@ -94,6 +94,9 @@ class Settings(BaseSettings):
     # Celery & Redis
     CELERY_BROKER_URL: str = "redis://localhost:6379/0"
     CELERY_RESULT_BACKEND: str = "redis://localhost:6379/1"
+    # True when a Celery worker consumes the 'celery' queue (Docker setups). False: videos always go
+    # to the GPU queue (Colab), and the backend itself downloads YouTube videos and builds Q&A indexes.
+    CPU_WORKER_ENABLED: bool = False
 
     # Backup Default Video Standards (Actual standards loaded from DB)
     DEFAULT_MAX_DURATION_SECONDS: int = 3600

@@ -59,6 +59,8 @@ services:
       <<: *redis-env
       # Used unless backend/.env points POSTGRES_SERVER at a hosted database.
       DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-postgres}@postgres:5432/video_summarizer
+      # The ai_worker service below consumes the 'celery' queue (YouTube downloads, Q&A indexing).
+      CPU_WORKER_ENABLED: "true"
     volumes:
       # Backend writes mock storage under backend/storage and serves it from storage/;
       # one host folder for both keeps uploads, keyframes and the worker in sync.

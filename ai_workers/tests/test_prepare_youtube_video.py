@@ -45,8 +45,8 @@ class PrepareYoutubeVideoTests(unittest.TestCase):
             self.assertEqual(object_key, "videos/youtube_job-1.mp4")
             return R2_URL
 
-        with patch("ai_workers.tasks.download_youtube", side_effect=_fake_download) as download, patch(
-            "ai_workers.tasks.upload_video_to_r2", side_effect=fake_upload
+        with patch("ai_workers.core.youtube_ingest.download_youtube", side_effect=_fake_download) as download, patch(
+            "ai_workers.core.youtube_ingest.upload_video_to_r2", side_effect=fake_upload
         ), patch.object(tasks.app, "send_task") as send_task:
             with self.assertRaises(Ignore):
                 self._run()
@@ -63,7 +63,7 @@ class PrepareYoutubeVideoTests(unittest.TestCase):
 
     def test_download_failure_fails_the_job_without_handoff(self):
         with patch(
-            "ai_workers.tasks.download_youtube", side_effect=Exception("Sign in to confirm")
+            "ai_workers.core.youtube_ingest.download_youtube", side_effect=Exception("Sign in to confirm")
         ), patch.object(tasks.app, "send_task") as send_task:
             with self.assertRaisesRegex(RuntimeError, "Sign in to confirm"):
                 self._run()
@@ -71,8 +71,8 @@ class PrepareYoutubeVideoTests(unittest.TestCase):
         send_task.assert_not_called()
 
     def test_upload_failure_does_not_hand_off_an_unreachable_video(self):
-        with patch("ai_workers.tasks.download_youtube", side_effect=_fake_download), patch(
-            "ai_workers.tasks.upload_video_to_r2", side_effect=Exception("R2 denied")
+        with patch("ai_workers.core.youtube_ingest.download_youtube", side_effect=_fake_download), patch(
+            "ai_workers.core.youtube_ingest.upload_video_to_r2", side_effect=Exception("R2 denied")
         ), patch.object(tasks.app, "send_task") as send_task:
             with self.assertRaisesRegex(RuntimeError, "R2 denied"):
                 self._run()
@@ -81,7 +81,7 @@ class PrepareYoutubeVideoTests(unittest.TestCase):
 
     def test_missing_r2_config_fails_before_downloading(self):
         with patch.object(worker_settings, "CF_R2_ACCESS_KEY_ID", ""), patch(
-            "ai_workers.tasks.download_youtube"
+            "ai_workers.core.youtube_ingest.download_youtube"
         ) as download:
             with self.assertRaisesRegex(RuntimeError, "R2"):
                 self._run()

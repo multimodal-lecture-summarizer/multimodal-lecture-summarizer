@@ -22,7 +22,7 @@ function Show-Menu {
     Write-Host "    MULTIMODAL LECTURE SUMMARIZER - LAUNCHER       " -ForegroundColor Yellow
     Write-Host "===================================================" -ForegroundColor Cyan
     Write-Host ""
-    Write-Host "  [1] Local Dev Mode (Backend + Celery Worker + Frontend)" -ForegroundColor Green
+    Write-Host "  [1] Local Dev Mode (Backend + Frontend; videos run on the Colab worker)" -ForegroundColor Green
     Write-Host "  [2] Stop All Local Services" -ForegroundColor Yellow
     Write-Host "  [3] Docker Compose Mode (All services in Docker)" -ForegroundColor Magenta
     Write-Host "  [4] Reset DB & R2 Storage" -ForegroundColor Red
@@ -130,13 +130,13 @@ function Start-LocalDev {
     Write-Host "`nLaunching Backend API..." -ForegroundColor Green
     $p1 = Start-Process powershell -WorkingDirectory "$script:RootDir\backend" -ArgumentList "-NoExit", "-Command", "`$host.ui.RawUI.WindowTitle='MLS_Backend_API'; ..\backend\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000" -PassThru
 
-    Write-Host "Launching Celery Worker..." -ForegroundColor Green
-    $p2 = Start-Process powershell -WorkingDirectory "$script:RootDir" -ArgumentList "-NoExit", "-Command", "`$host.ui.RawUI.WindowTitle='MLS_Celery_Worker'; `$env:PYTHONPATH='.'; `$env:CUBLAS_WORKSPACE_CONFIG=':4096:8'; backend\.venv\Scripts\python.exe -m celery -A ai_workers.core.celery_app worker --loglevel=info --pool=solo --concurrency=1" -PassThru
+    # No local Celery worker: videos are processed by the Colab GPU worker, and the backend itself
+    # downloads YouTube videos and builds Q&A indexes (CPU_WORKER_ENABLED=false).
 
     Write-Host "Launching Frontend..." -ForegroundColor Green
     $p3 = Start-Process powershell -WorkingDirectory "$script:RootDir\frontend" -ArgumentList "-NoExit", "-Command", "`$host.ui.RawUI.WindowTitle='MLS_Frontend'; npm run dev" -PassThru
 
-    $script:Processes = @($p1, $p2, $p3)
+    $script:Processes = @($p1, $p3)
 
     Write-Host "`n===================================================" -ForegroundColor Cyan
     Write-Host "All services started in separate windows!" -ForegroundColor Green

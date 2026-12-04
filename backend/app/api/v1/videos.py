@@ -506,6 +506,7 @@ def upload_video(
             },
             max_duration=standard.max_duration,
             r2_enabled=r2_service.enabled,
+            cpu_worker=settings.CPU_WORKER_ENABLED,
         )
         logger.info(f"Dispatched job {db_job.job_id} to Celery queue '{dispatched_queue}'.")
         # Update statuses for active run
@@ -782,7 +783,8 @@ def reindex_video_index(
     db.commit()
     try:
         from app.core.celery_app import celery_app
-        celery_app.send_task("ai_workers.reindex_video", args=[str(video.video_id)])
+        from app.services.worker_routing import REINDEX_VIDEO_TASK, dispatch_rag_index
+        dispatch_rag_index(celery_app, str(video.video_id), settings.CPU_WORKER_ENABLED, REINDEX_VIDEO_TASK)
     except Exception as exc:
         video.rag_status = RagStatus.FAILED
         db.commit()

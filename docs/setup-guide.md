@@ -70,7 +70,11 @@ Trong menu:
 1. Chọn **5 - Install / Update Dependencies**.
 2. Chờ cài xong Python và frontend dependencies.
 3. Chọn **1 - Local Dev Mode**.
-4. Giữ các cửa sổ Backend, Celery Worker và Frontend đang mở.
+4. Giữ các cửa sổ Backend và Frontend đang mở. Chế độ này không chạy worker ở máy local: video
+   do worker Colab xử lý (`ai_workers/colab_gpu_worker.ipynb`) và nằm chờ trong hàng đợi `gpu` cho
+   tới khi Colab bật. Backend tự tải video YouTube lên R2 và tự dựng chỉ mục hỏi đáp
+   (`CPU_WORKER_ENABLED=false`, mặc định). Cần cấu hình R2 trong `backend/.env`, vì Colab không
+   đọc được file lưu trên máy này.
 
 Chế độ **1** bật container `postgres` của `docker-compose.yml` (cổng `15432`, đúng với
 `DATABASE_URL` trong `backend/.env`) và chờ nó sẵn sàng rồi mới mở backend. Nếu Docker chưa cài
@@ -115,7 +119,8 @@ Set-Location backend
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000
 ```
 
-**AI Worker, chạy từ thư mục gốc:**
+**AI Worker, chạy từ thư mục gốc** (chỉ khi muốn xử lý video trên máy này; đặt thêm
+`CPU_WORKER_ENABLED=true` cho backend để nó gửi việc cho worker này):
 
 ```powershell
 $env:PYTHONPATH="."

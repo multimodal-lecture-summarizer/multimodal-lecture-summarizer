@@ -61,3 +61,21 @@ def upload_video_to_r2(local_path: str, object_key: str) -> str:
     )
     public_base = worker_settings.CF_R2_PUBLIC_URL.rstrip("/")
     return f"{public_base}/{object_key}"
+
+
+def publish_youtube_video(job_id: str, youtube_url: str, max_duration: int = 0) -> str:
+    """Download a YouTube video on this machine, upload it to R2 and return its public URL."""
+    import os
+    import tempfile
+
+    if not worker_settings.CF_R2_ACCESS_KEY_ID:
+        raise RuntimeError("Chưa cấu hình R2.")
+    temp_root = os.path.abspath("./storage/temp")
+    os.makedirs(temp_root, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=temp_root) as temp_dir:
+        print(f"Downloading YouTube video: {youtube_url}")
+        local_path = download_youtube(youtube_url, os.path.join(temp_dir, "video.mp4"), max_duration)
+        extension = local_path.rsplit(".", 1)[-1]
+        object_key = f"videos/youtube_{job_id}.{extension}"
+        print(f"Uploading YouTube video to R2 under key: {object_key}")
+        return upload_video_to_r2(local_path, object_key)

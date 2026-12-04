@@ -249,7 +249,9 @@ def sync_job_status(job: Job, db: Session):
                 if updated_rows > 0:
                     try:
                         from app.core.celery_app import celery_app
-                        celery_app.send_task("ai_workers.build_rag_index", args=[str(job.video_id)])
+                        from app.core.config import settings
+                        from app.services.worker_routing import dispatch_rag_index
+                        dispatch_rag_index(celery_app, str(job.video_id), settings.CPU_WORKER_ENABLED)
                     except Exception as e:
                         import logging
                         logging.getLogger(__name__).error(f"Failed to enqueue RAG task: {e}")

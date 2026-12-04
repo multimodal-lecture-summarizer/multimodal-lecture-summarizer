@@ -9,6 +9,7 @@ Website ──upload──► Backend ──send_task──► Redis (public) �
                                                           └─► queue "celery" ──► worker CPU local (+ RAG indexing)
 ```
 
+- **Không có worker local** (`CPU_WORKER_ENABLED=false`, mặc định; `run_win.ps1` không còn mở worker): mọi video vào queue `gpu` và chờ ở đó tới khi Colab bật. Video phải là URL (R2 hoặc YouTube); file lưu trên ổ máy backend bị từ chối. Link YouTube (khi R2 bật) được chính backend tải trong luồng nền rồi đẩy lên R2 và chuyển sang queue `gpu`. `build_rag_index` / `reindex_video` cũng chạy trong backend. Các mục dưới đây mô tả chế độ có worker nghe queue `celery` (`CPU_WORKER_ENABLED=true`, Docker Compose và all-in-one đặt sẵn).
 - Backend gọi `choose_video_queue` (`backend/app/services/worker_routing.py`) trước mỗi job: hỏi Redis xem có worker nào nghe queue `gpu` không (timeout 1s).
 - Có worker GPU **và** video là URL (R2/YouTube) → queue `gpu`. Ngược lại → queue `celery`.
 - Link YouTube sắp vào queue `gpu` (và R2 đang bật) không đi thẳng tới worker GPU: worker local tải video bằng task `ai_workers.prepare_youtube_video`, đẩy lên R2, rồi chuyển `process_video` kèm URL R2 sang queue `gpu`. Lý do: YouTube thường chặn IP datacenter như Colab. Tải hoặc đẩy R2 lỗi thì job báo failed, không thử lại trên Colab.
@@ -81,7 +82,7 @@ Colab không chạy được Docker, nên notebook cài cùng các file requirem
 2. Mở `ai_workers/colab_gpu_worker.ipynb` trên Colab, chọn runtime GPU.
 3. Thêm Colab Secrets theo bảng trong notebook (`SHARED_REDIS_URL`, `CF_R2_*`, `GROQ_API_KEY`, tùy chọn `OPENROUTER_API_KEY`, `HF_TOKEN`, `GITHUB_TOKEN`).
 4. Chạy lần lượt các cell. Cell cài đặt chạy song song apt/clone/tạo venv rồi LFS/`uv pip install`. Cell cuối chạy worker và in log; khi thấy `colab@... ready.` là website bắt đầu gửi job sang Colab.
-5. Dừng cell cuối (hoặc runtime hết hạn) → job mới tự quay về worker CPU.
+5. Dừng cell cuối (hoặc runtime hết hạn) → job mới nằm chờ ở queue `gpu` (không có worker local), hoặc quay về worker CPU nếu `CPU_WORKER_ENABLED=true`.
 
 ### 4.1 Chạy hàng loạt và đo thời gian
 
@@ -100,7 +101,8 @@ Cấu hình trên Colab: `FLORENCE_DEVICE=cuda` (caption nhanh hơn, nhưng toke
 - Colab Pro: session tối đa 12 giờ, có idle timeout, GPU không được bảo đảm. Cần mở lại notebook mỗi session; cài đặt mất vài phút. Cell cài đặt in thời gian từng bước (`[Cài đặt] <bước>: Ns`). Nó chỉ cài `ai_workers/requirements.txt`, vì worker không dùng gói nào của backend.
 - Cache model: worker đọc model ở ổ local `/content/mls-cache`. Model Hugging Face (Qwen3-ASR, ForcedAligner, LED, CLIP, RT-DETR, Faster-Whisper, khoảng 6 GB) được cell cài đặt tải thẳng từ Hugging Face, cùng lúc với bước cài gói (log `[Cài đặt] tải <repo>: Ns`), vì đọc Drive chỉ khoảng 30 MB/s. Danh sách nằm trong `HF_MODELS` ở cell cài đặt; model thiếu ở đó hoặc tải lỗi thì worker tự tải lúc khởi động. Drive (`MyDrive/mls-cache`) chỉ giữ `DRIVE_CACHE_PARTS`: trọng số Florence-2 (Git LFS lưu object ở `mls-cache/git-lfs` qua `lfs.storage`, nên `git lfs pull` chỉ tải khi file trong repo đổi) và model PaddleOCR (`~/.paddleocr` là symlink trỏ tới `mls-cache/paddleocr`). Cell cài đặt chép hai phần này xuống ổ local (8 file cùng lúc); sau `[Prefetch] Finished` và sau mỗi job, notebook chép bản mới lên lại Drive ở luồng nền (log `Đồng bộ cache ...`). `job_timings.csv` vẫn được ghi trên Drive. Thư mục `huggingface` và `models--Systran--faster-whisper-small` trên Drive từ các bản trước không còn được dùng, có thể xóa. Chỉ có môi trường Python là cài lại mỗi session.
 - Điều khoản Colab cấm chạy distributed worker trên runtime free không còn compute unit. Gói Pro có compute unit thì được.
-- Link YouTube cần worker local đang chạy (queue `celery`) để tải trước; nếu worker này tắt, job nằm chờ ở queue cho tới khi nó bật lại. YouTube vẫn có thể chặn cả IP local.
+- Link YouTube được tải trước ở máy backend (hoặc ở worker local nếu `CPU_WORKER_ENABLED=true`). YouTube vẫn có thể chặn cả IP local.
+- Job đã xong: backend lưu stage và log cuối vào cột `jobs.runtime_meta_json` rồi xóa kết quả Celery khỏi Redis, nên Redis không phải giữ các kết quả lớn (transcript, keyframe).
 - Video từ link YouTube hiện chỉ đạt 360p: các định dạng cao hơn bị 403 sau khoảng 1 MB vì `yt-dlp` không có PO Token. Chữ nhỏ trên slide có thể khó OCR; khi cần chất lượng cao, hãy upload file thay vì dán link.
 - Checkpoint (`storage/checkpoints/`) nằm trên đĩa Colab, mất khi session kết thúc.
-- Worker Colab chỉ nghe queue `gpu`; vẫn cần worker local nghe `celery` cho RAG indexing và job CPU.
+- Worker Colab chỉ nghe queue `gpu`. Khi `CPU_WORKER_ENABLED=true`, cần worker local nghe `celery` cho RAG indexing và job CPU.

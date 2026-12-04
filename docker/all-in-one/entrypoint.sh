@@ -53,6 +53,8 @@ export POSTGRES_SERVER=localhost POSTGRES_PORT=5432
 export POSTGRES_USER="$DB_USER" POSTGRES_PASSWORD="$DB_PASS" POSTGRES_DB="$DB_NAME"
 unset POSTGRES_SSLMODE
 export DATABASE_URL="postgresql://$DB_USER:$DB_PASS@127.0.0.1:5432/$DB_NAME"
+# The bundled worker consumes the 'celery' queue (YouTube downloads, Q&A indexing, CPU video jobs).
+export CPU_WORKER_ENABLED="${CPU_WORKER_ENABLED:-true}"
 
 if [ -n "$SHARED_REDIS_URL" ]; then
     export CELERY_BROKER_URL="$SHARED_REDIS_URL" CELERY_RESULT_BACKEND="$SHARED_REDIS_URL" REDIS_URL="$SHARED_REDIS_URL"

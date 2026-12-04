@@ -14,7 +14,6 @@ os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 import warnings
 warnings.filterwarnings("ignore")
 
-import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -30,7 +29,8 @@ from ai_workers.core.checkpoint import (
     sha256_file,
 )
 from ai_workers.core.torch_load_patch import patch_transformers_torch_load_check
-from ai_workers.core.youtube_ingest import download_youtube, upload_video_to_r2
+from ai_workers.core.rag_indexing import index_stored_summary
+from ai_workers.core.youtube_ingest import download_youtube, publish_youtube_video, upload_video_to_r2
 from ai_workers.modules.audio_v2.language import normalize_source_language
 from ai_workers.core.resource_cleanup import (
     ensure_process_memory_available,
@@ -52,21 +52,9 @@ def prepare_youtube_video(self, job_id: str, youtube_url: str, handoff_queue: st
     """
     from celery.exceptions import Ignore
 
-    from ai_workers.core.config import worker_settings
-
     self.update_state(state="PROGRESS", meta={"stage": "download", "progress": 2})
     try:
-        if not worker_settings.CF_R2_ACCESS_KEY_ID:
-            raise RuntimeError("Worker local chưa cấu hình R2.")
-        temp_root = os.path.abspath("./storage/temp")
-        os.makedirs(temp_root, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=temp_root) as temp_dir:
-            print(f"Downloading YouTube video on the local worker: {youtube_url}")
-            local_path = download_youtube(youtube_url, os.path.join(temp_dir, "video.mp4"), max_duration)
-            extension = local_path.rsplit(".", 1)[-1]
-            object_key = f"videos/youtube_{job_id}.{extension}"
-            print(f"Uploading YouTube video to R2 under key: {object_key}")
-            video_url = upload_video_to_r2(local_path, object_key)
+        video_url = publish_youtube_video(job_id, youtube_url, max_duration)
     except Exception as err:
         # Plain RuntimeError: yt-dlp exceptions do not survive the JSON result backend intact.
         raise RuntimeError(f"Không thể chuẩn bị video YouTube: {err}") from err
@@ -919,73 +907,12 @@ def process_visual(job_id: str, video_path: str, output_dir: str):
         release_worker_resources("process_visual task")
 
 
-def _load_stored_utterances(transcript_text: str) -> list:
-    import json
-
-    if not transcript_text:
-        return []
-    try:
-        parsed = json.loads(transcript_text)
-    except Exception:
-        return []
-    if isinstance(parsed, list):
-        return [item for item in parsed if isinstance(item, dict)]
-    if isinstance(parsed, dict):
-        segments = parsed.get("segments") or parsed.get("utterances") or []
-        if isinstance(segments, list):
-            return [item for item in segments if isinstance(item, dict)]
-    return []
-
-
-def _index_stored_summary(task, video_id: str) -> bool:
-    """Rebuild one video index from the saved summary. Does not rerun ASR or visual models."""
-    import sys
-
-    backend_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "../backend"))
-    if backend_dir not in sys.path:
-        sys.path.insert(0, backend_dir)
-
-    from app.core.database import SessionLocal
-    from app.models.summary import Summary
-    from app.models.video import Video
-    from app.core.constants import RagStatus
-    from ai_workers.modules.fusion.summarizer import Summarizer
-
-    db = SessionLocal()
-    try:
-        db.query(Video).filter(Video.video_id == video_id).update({"rag_status": RagStatus.PROCESSING})
-        db.commit()
-
-        summary = db.query(Summary).filter(Summary.video_id == video_id).first()
-        if not summary:
-            raise ValueError(f"No summary found for video {video_id}")
-
-        utterances = _load_stored_utterances(summary.transcript_text or "")
-        slides = summary.keyframes_json or []
-        if not isinstance(slides, list):
-            slides = []
-
-        rag_success = Summarizer().build_rag_index(video_id, utterances, slides)
-        next_status = RagStatus.READY if rag_success else RagStatus.FAILED
-        db.query(Video).filter(Video.video_id == video_id).update({"rag_status": next_status})
-        db.commit()
-        return rag_success
-    except Exception:
-        db.rollback()
-        if task.request.retries >= task.max_retries:
-            db.query(Video).filter(Video.video_id == video_id).update({"rag_status": RagStatus.FAILED})
-            db.commit()
-        raise
-    finally:
-        db.close()
-
-
 @app.task(bind=True, name="ai_workers.build_rag_index", max_retries=3, autoretry_for=(Exception,), retry_backoff=True)
 def build_rag_index(self, video_id: str):
-    return _index_stored_summary(self, video_id)
+    return index_stored_summary(video_id, final_attempt=self.request.retries >= self.max_retries)
 
 
 @app.task(bind=True, name="ai_workers.reindex_video", max_retries=3, autoretry_for=(Exception,), retry_backoff=True)
 def reindex_video(self, video_id: str):
     """Rebuild the Chroma index for a video that was saved before the chunk schema fix."""
-    return _index_stored_summary(self, video_id)
+    return index_stored_summary(video_id, final_attempt=self.request.retries >= self.max_retries)
