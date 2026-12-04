@@ -193,6 +193,12 @@ def initialize_database_data():
                     conn.execute(text("ALTER TABLE users ADD COLUMN output_language VARCHAR(10) NOT NULL DEFAULT 'en';"))
                     conn.commit()
 
+                job_columns = [c["name"] for c in inspector.get_columns("jobs")]
+                if "runtime_meta_json" not in job_columns:
+                    logger.info("Migrating database: Adding 'runtime_meta_json' column to 'jobs' table.")
+                    conn.execute(text("ALTER TABLE jobs ADD COLUMN runtime_meta_json JSON;"))
+                    conn.commit()
+
                 # Backfill any null standard values and user preferences
                 conn.execute(text("UPDATE users SET output_language = 'en' WHERE output_language IS NULL;"))
                 # One-time switch of every existing account to English: only English output gets the LED

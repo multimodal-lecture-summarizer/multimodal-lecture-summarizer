@@ -21,6 +21,26 @@ def _apply_job_runtime_meta(job: Job, meta: dict, *, default_stage: str, default
         job.logs = meta["logs"]
 
 
+def _finished_meta(payload, *, default_stage: str) -> dict:
+    """Stage, progress and logs of a finished job, kept in the DB in place of its Celery result."""
+    meta = payload if isinstance(payload, dict) else {}
+    logs = meta.get("logs")
+    return {
+        "stage": meta.get("stage", default_stage),
+        "progress": meta.get("progress", 100),
+        "logs": logs if isinstance(logs, list) else [],
+    }
+
+
+def _forget_result(async_res) -> None:
+    """Delete a stored Celery result from Redis once the backend has saved it (results can be ~100s of KB)."""
+    try:
+        async_res.forget()
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning(f"Could not delete Celery result {async_res.id}: {exc}")
+
+
 def sync_job_status(job: Job, db: Session):
     from app.core.constants import JobStatus, VideoStatus
     from app.models.video import Video
@@ -45,14 +65,17 @@ def sync_job_status(job: Job, db: Session):
         async_res = AsyncResult(str(job.job_id), app=celery_app)
 
         if job.status not in [JobStatus.PENDING, JobStatus.RUNNING]:
-            runtime_payload = async_res.result if async_res.state == "SUCCESS" else async_res.info
-            if isinstance(runtime_payload, dict):
-                _apply_job_runtime_meta(
-                    job,
-                    runtime_payload,
-                    default_stage=job.stage,
-                    default_progress=job.progress,
-                )
+            meta = getattr(job, "runtime_meta_json", None)
+            if meta is None:
+                # Finished before its stage and logs were kept in the DB: read Redis once, then
+                # store them and drop the Celery result.
+                runtime_payload = async_res.result if async_res.state == "SUCCESS" else async_res.info
+                meta = _finished_meta(runtime_payload, default_stage=job.stage)
+                if db is not None:
+                    job.runtime_meta_json = meta
+                    db.commit()
+                    _forget_result(async_res)
+            _apply_job_runtime_meta(job, meta, default_stage=job.stage, default_progress=job.progress)
             return
 
         if async_res.state == "PROGRESS":
@@ -239,7 +262,9 @@ def sync_job_status(job: Job, db: Session):
             # Complete Job
             job.status = JobStatus.COMPLETED
             job.completed_at = dt.datetime.utcnow()
+            job.runtime_meta_json = _finished_meta(result, default_stage="completed")
             db.commit()
+            _forget_result(async_res)
             db.refresh(job)
             if isinstance(result, dict):
                 _apply_job_runtime_meta(
@@ -264,7 +289,9 @@ def sync_job_status(job: Job, db: Session):
             job.status = JobStatus.FAILED
             job.completed_at = dt.datetime.utcnow()
             job.error_log = str(async_res.result)
+            job.runtime_meta_json = _finished_meta(failure_payload, default_stage="failed")
             db.commit()
+            _forget_result(async_res)
             db.refresh(job)
             
     except Exception as e:

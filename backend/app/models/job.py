@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Optional
-from sqlalchemy import String, DateTime, ForeignKey, Enum, Text
+from sqlalchemy import String, DateTime, ForeignKey, Enum, Text, JSON
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
@@ -35,6 +35,8 @@ class Job(Base):
         DateTime, nullable=True
     )
     error_log: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    # Final stage, progress and logs of a finished job, so its Celery result can leave Redis.
+    runtime_meta_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
 
     # Relationships
     video: Mapped["Video"] = relationship("Video", back_populates="jobs")
