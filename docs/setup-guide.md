@@ -72,6 +72,12 @@ Trong menu:
 3. Chọn **1 - Local Dev Mode**.
 4. Giữ các cửa sổ Backend, Celery Worker và Frontend đang mở.
 
+Chế độ **1** bật container `postgres` của `docker-compose.yml` (cổng `15432`, đúng với
+`DATABASE_URL` trong `backend/.env`) và chờ nó sẵn sàng rồi mới mở backend. Nếu Docker chưa cài
+hoặc Docker Desktop chưa chạy, launcher chỉ cảnh báo và backend dùng SQLite (`backend/local.db`).
+Chọn **2** không tắt container; tắt bằng `docker compose stop postgres`. Có thể bỏ qua menu bằng
+`.\run_win.ps1 -Dev`.
+
 Windows luôn chạy lại cả hai file requirements:
 
 ```powershell

@@ -1,4 +1,13 @@
 # Multimodal Lecture Summarizer - PowerShell Launcher
+# Flags skip the menu, e.g. .\run_win.ps1 -Dev. PowerShell only accepts param() as the first statement.
+param (
+    [switch]$Dev,
+    [switch]$Stop,
+    [switch]$Docker,
+    [switch]$Reset,
+    [switch]$Install
+)
+
 $OutputEncoding = [System.Text.Encoding]::UTF8
 
 $script:RootDir = $PSScriptRoot
@@ -77,12 +86,46 @@ function Check-NodeModules {
     }
 }
 
+function Start-Postgres {
+    # backend\.env points DATABASE_URL at localhost:15432, the postgres service of docker-compose.yml.
+    # Without Docker the backend still starts: in development it falls back to backend\local.db (SQLite).
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        Write-Host "Docker not found: skipping PostgreSQL, backend will use SQLite." -ForegroundColor Yellow
+        return
+    }
+    docker info *> $null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Docker is not running (start Docker Desktop): skipping PostgreSQL, backend will use SQLite." -ForegroundColor Yellow
+        return
+    }
+
+    Write-Host "`nStarting PostgreSQL container (localhost:15432)..." -ForegroundColor Green
+    docker compose up -d postgres
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "Could not start the PostgreSQL container: backend will use SQLite." -ForegroundColor Yellow
+        return
+    }
+
+    # The backend gives up on PostgreSQL after ~10s, so wait until it accepts connections first.
+    $deadline = (Get-Date).AddSeconds(60)
+    while ((Get-Date) -lt $deadline) {
+        docker compose exec -T postgres pg_isready -U postgres *> $null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "PostgreSQL is ready." -ForegroundColor Green
+            return
+        }
+        Start-Sleep -Seconds 2
+    }
+    Write-Host "PostgreSQL did not become ready within 60s: backend may fall back to SQLite." -ForegroundColor Yellow
+}
+
 function Start-LocalDev {
     Check-EnvFiles
     Check-VirtualEnv
     Check-NodeModules
 
     Stop-LocalDev
+    Start-Postgres
 
     Write-Host "`nLaunching Backend API..." -ForegroundColor Green
     $p1 = Start-Process powershell -WorkingDirectory "$script:RootDir\backend" -ArgumentList "-NoExit", "-Command", "`$host.ui.RawUI.WindowTitle='MLS_Backend_API'; ..\backend\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8000" -PassThru
@@ -145,15 +188,6 @@ function Install-Deps {
     Set-Location "$script:RootDir"
     Write-Host "Finished updating dependencies." -ForegroundColor Green
 }
-
-# Param support (e.g. .\run_win.ps1 -Dev)
-param (
-    [switch]$Dev,
-    [switch]$Stop,
-    [switch]$Docker,
-    [switch]$Reset,
-    [switch]$Install
-)
 
 if ($Dev) { Start-LocalDev; exit }
 if ($Stop) { Stop-LocalDev; exit }
