@@ -13,7 +13,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from app.core.config import settings
-from app.core.database import engine, Base
+from app.core import database
+from app.core.database import Base
 from app.api.router import api_router
 from app.middleware.exception_handler import register_exception_handlers
 
@@ -58,7 +59,8 @@ async def lifespan(app: FastAPI):
         logger.warning(f"Failed to connect to Redis: {e}. Check CELERY_BROKER_URL config.")
 
     # Create tables automatically for local testing
-    Base.metadata.create_all(bind=engine)
+    # Read the engine now: verify_db_connection may have replaced it with the SQLite fallback.
+    Base.metadata.create_all(bind=database.engine)
 
     # Initialize default database values (Admin/User accounts and standards)
     from app.core.database import initialize_database_data
