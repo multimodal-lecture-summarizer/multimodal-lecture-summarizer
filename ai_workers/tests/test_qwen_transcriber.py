@@ -100,10 +100,39 @@ def test_validate_words_rejects_implausible_output():
     validate_words([], "", duration=10)
     with pytest.raises(ValueError):
         validate_words([], "text without words", duration=10)
-    with pytest.raises(ValueError):
-        validate_words([_w("a", 5, 6), _w("b", 1, 2)], "a b", duration=10)
     with pytest.raises(ValueError):  # milliseconds mistaken for seconds
         validate_words([_w("a", 500, 900)], "a", duration=10)
+
+
+def test_repair_word_order_moves_words_placed_before_the_previous_one():
+    from ai_workers.modules.audio_v2.qwen_transcriber import repair_word_order
+
+    words = [_w("a", 1.0, 1.4), _w("b", 2.0, 2.3), _w("c", 1.8, 1.9), _w("d", 2.5, 2.8)]
+    assert repair_word_order(words) == (1, pytest.approx(0.2))
+    assert [w["start"] for w in words] == [1.0, 2.0, 2.0, 2.5]
+    assert words[2]["end"] == 2.0  # end never before start
+    assert repair_word_order(words) == (0, 0.0)
+
+
+def test_misordered_aligner_words_keep_the_qwen_transcript():
+    result = SimpleNamespace(
+        text="one two three.",
+        time_stamps=[
+            SimpleNamespace(text="one", start_time=1.0, end_time=1.5),
+            SimpleNamespace(text="two", start_time=2.0, end_time=2.5),
+            SimpleNamespace(text="three.", start_time=1.9, end_time=3.0),
+        ],
+    )
+    fake_model = SimpleNamespace(transcribe=lambda **kw: [result])
+    with patch.object(AudioTranscriber, "__init__", lambda self, config=None: setattr(self, "device", "cpu")), \
+         patch.object(QwenEnglishTranscriber, "load_samples", return_value=np.zeros(SAMPLE_RATE * 5, dtype=np.float32)), \
+         patch.object(QwenEnglishTranscriber, "denoise_samples", side_effect=lambda s: s), \
+         patch.object(QwenEnglishTranscriber, "_load_model", return_value=fake_model), \
+         patch.object(AudioTranscriber, "transcribe") as whisper:
+        out = QwenEnglishTranscriber().transcribe("x.wav", "en")
+    whisper.assert_not_called()
+    starts = [w["start"] for s in out["segments"] for w in s["words"]]
+    assert starts == [1.0, 2.0, 2.0]
 
 
 def test_implausible_timestamps_trigger_whisper_fallback():
@@ -116,6 +145,24 @@ def test_implausible_timestamps_trigger_whisper_fallback():
          patch.object(QwenEnglishTranscriber, "_load_model", return_value=fake_model), \
          patch.object(AudioTranscriber, "transcribe", return_value=whisper_result):
         assert QwenEnglishTranscriber().transcribe("x.wav", "en") == whisper_result
+
+
+def test_whisper_fallback_drops_the_kept_qwen_model():
+    from ai_workers.modules.audio_v2 import qwen_transcriber as qt
+
+    bad = SimpleNamespace(text="hi", time_stamps=[SimpleNamespace(text="hi", start_time=500, end_time=900)])
+    qt._resident_model = SimpleNamespace(transcribe=lambda **kw: [bad])
+    try:
+        with patch.object(AudioTranscriber, "__init__", lambda self, config=None: setattr(self, "device", "cpu")), \
+             patch.object(qt, "resident_enabled", return_value=True), \
+             patch.object(QwenEnglishTranscriber, "_acquire_model", side_effect=lambda: qt._resident_model), \
+             patch.object(QwenEnglishTranscriber, "load_samples", return_value=np.zeros(SAMPLE_RATE * 5, dtype=np.float32)), \
+             patch.object(QwenEnglishTranscriber, "denoise_samples", side_effect=lambda s: s), \
+             patch.object(AudioTranscriber, "transcribe", return_value={"text": "hi"}):
+            QwenEnglishTranscriber().transcribe("x.wav", "en")
+        assert qt._resident_model is None
+    finally:
+        qt.reset_resident_model()
 
 
 def test_asr_identifier_per_language_and_backend():

@@ -127,17 +127,34 @@ def build_segments(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return segments
 
 
+def repair_word_order(words: list[dict[str, Any]]) -> tuple[int, float]:
+    """Make word starts non-decreasing in place; return (words moved, largest backward step in seconds).
+
+    The forced aligner now and then places a word slightly before the one it follows. Throwing the
+    whole transcript away for that sent some lectures to Whisper on every run, so such a word is
+    moved to the previous word's start instead (and its end to at least its start).
+    """
+    moved, largest = 0, 0.0
+    previous = None
+    for w in words:
+        if previous is not None and w["start"] < previous:
+            largest = max(largest, previous - w["start"])
+            moved += 1
+            w["start"] = previous
+        w["end"] = max(w["end"], w["start"])
+        previous = w["start"]
+    return moved, largest
+
+
 def validate_words(words: list[dict[str, Any]], text: str, duration: float) -> None:
     """Raise if aligner output is implausible, so the caller falls back to Whisper.
 
     Guards against a wrong timestamp unit or a missing aligner result, which would
-    otherwise silently corrupt Stage 5 timeline alignment.
+    otherwise silently corrupt Stage 5 timeline alignment. Word order is fixed beforehand
+    by repair_word_order.
     """
     if text and not words:
         raise ValueError("Qwen3-ASR returned text but no word timestamps")
-    starts = [w["start"] for w in words]
-    if any(b < a for a, b in zip(starts, starts[1:])):
-        raise ValueError("Qwen3-ASR word timestamps are not monotonic")
     if words and words[-1]["end"] > duration + 5.0:
         raise ValueError(
             f"Qwen3-ASR timestamps ({words[-1]['end']:.1f}) exceed audio duration ({duration:.1f}); unit mismatch?"
@@ -201,7 +218,12 @@ class QwenEnglishTranscriber(AudioTranscriber):
         except Exception:  # missing package, weights, OOM, implausible output
             logger.warning("Qwen3-ASR failed; falling back to Faster-Whisper", exc_info=True)
         # Fallback runs outside the except block so the failed model's frames can be freed first.
-        gc.collect()
+        # The kept Qwen model is dropped too, so Whisper does not load next to it on a GPU that the
+        # visual branch is also using; the next English job loads Qwen again.
+        reset_resident_model()
+        if self.device == "cuda":
+            import torch
+            torch.cuda.empty_cache()
         fallback = AudioTranscriber({"model_name": worker_settings.FASTER_WHISPER_MODEL})
         return fallback.transcribe(audio_path, source_language="en")
 
@@ -346,6 +368,13 @@ class QwenEnglishTranscriber(AudioTranscriber):
             flush=True,
         )
         full_text = " ".join(texts)
+        moved, largest = repair_word_order(words)
+        if moved:
+            print(
+                f"[ASR] Aligner placed {moved} of {len(words)} words before the previous word "
+                f"(largest step back {largest:.2f}s); moved them forward.",
+                flush=True,
+            )
         validate_words(words, full_text, len(raw) / SAMPLE_RATE)
         segments = build_segments(words)
         print(f"[OK] Completed Qwen3-ASR transcription. Text length: {len(full_text)} characters.")
