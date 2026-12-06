@@ -11,6 +11,11 @@ start-up) and stay resident, so the per-video times match what a warm worker spe
 and timed separately), another http(s) URL (downloaded inside the pipeline, so it counts towards the
 processing time) or a path to a local/Drive file. One CSV row is appended per video as soon as it
 finishes, so an interrupted run loses nothing and a rerun skips videos already done.
+
+With --results-dir every video also gets a folder `<index>_<video_id>/` holding everything the
+pipeline produced: result.json (the full process_video result), artifacts/ (keyframes and other
+files from the job's output folder), pipeline.log, summary.md (summary, key events and chapter
+summaries, readable) and summary_check.json (problems found in each of those).
 """
 
 from __future__ import annotations
@@ -155,6 +160,136 @@ def build_row(
     return row
 
 
+# Texts the extractive summarizer writes when a chapter has nothing to quote.
+_PLACEHOLDER_PREFIXES = (
+    "Summary of section", "Tóm tắt nội dung phần", "Main slide content:", "Nội dung slide chính:",
+    "Segment description:", "Mô tả phân đoạn:",
+)
+_MIN_SECTION_WORDS = 6
+
+
+def _normalize(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", (text or "").lower()).split())
+
+
+def _text_problems(text: str, seen: set) -> List[str]:
+    """Problems of one chapter summary or key event: empty, raw OCR, placeholder, too short, repeated."""
+    text = (text or "").strip()
+    if not text:
+        return ["empty"]
+    problems = []
+    if " | " in text:
+        problems.append("ocr_join")  # slide OCR blocks pasted together, not a sentence
+    if text.startswith(_PLACEHOLDER_PREFIXES):
+        problems.append("placeholder")
+    if len(text.split()) < _MIN_SECTION_WORDS:
+        problems.append("too_short")
+    key = _normalize(text)
+    if key in seen:
+        problems.append("duplicate")
+    seen.add(key)
+    return problems
+
+
+def _clock(seconds: Any) -> str:
+    try:
+        total = int(float(seconds))
+    except (TypeError, ValueError):
+        return "--:--"
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def check_summary(result: Dict[str, Any]) -> Dict[str, Any]:
+    """Check the summary, every key event and every chapter summary of a process_video result."""
+    transcript = _normalize(" ".join(seg.get("text", "") for seg in result.get("transcript_segments") or []))
+    summary = (result.get("summary") or "").strip()
+    summary_problems = ["empty"] if not summary else (["ocr_join"] if " | " in summary else [])
+
+    seen: set = set()
+    chapters = []
+    for chapter in result.get("chapters") or []:
+        chapters.append({
+            "title": chapter.get("title", ""),
+            "start": chapter.get("startTime", chapter.get("start_time")),
+            "end": chapter.get("endTime", chapter.get("end_time")),
+            "summary": chapter.get("summary", ""),
+            "problems": _text_problems(chapter.get("summary", ""), seen),
+        })
+
+    seen = set()
+    events = []
+    for item in result.get("key_takeaways") or []:
+        if isinstance(item, dict):
+            description, title, start = item.get("description", ""), item.get("title", ""), item.get("timestamp")
+        else:
+            description, title, start = str(item), "", None
+        problems = _text_problems(description, seen)
+        if description and transcript and _normalize(description) not in transcript:
+            problems.append("not_spoken")  # not a sentence of the transcript (slide text or caption)
+        events.append({"time": start, "title": title, "description": description, "problems": problems})
+
+    return {
+        "summary_words": len(summary.split()),
+        "summary_problems": summary_problems,
+        "n_chapters": len(chapters),
+        "n_chapters_flagged": sum(1 for c in chapters if c["problems"]),
+        "n_key_events": len(events),
+        "n_key_events_flagged": sum(1 for e in events if e["problems"]),
+        "chapters": chapters,
+        "key_events": events,
+    }
+
+
+def render_summary_markdown(result: Dict[str, Any], check: Dict[str, Any]) -> str:
+    """The summary, key events and chapter summaries of one video, with the problems found in each."""
+    def flags(problems: List[str]) -> str:
+        return f"  **[{', '.join(problems)}]**" if problems else ""
+
+    lines = [
+        f"# {result.get('video_title') or 'Untitled'}",
+        "",
+        f"- Duration: {_clock(result.get('duration'))} | processing: {_round(result.get('processing_time'))}s"
+        f" | ASR: {result.get('asr_model', '')} | summary: {result.get('summary_method', '')}"
+        f" ({result.get('model_used', '')})",
+        f"- Check: {check['n_key_events_flagged']}/{check['n_key_events']} key events and "
+        f"{check['n_chapters_flagged']}/{check['n_chapters']} chapters flagged",
+        "",
+        f"## Summary ({check['summary_words']} words){flags(check['summary_problems'])}",
+        "",
+        (result.get("summary") or "").strip() or "_(empty)_",
+        "",
+        "## Key events",
+        "",
+    ]
+    for event in check["key_events"]:
+        lines.append(f"- [{_clock(event['time'])}] **{event['title']}**: {event['description']}{flags(event['problems'])}")
+    lines += ["", "## Chapters", ""]
+    for chapter in check["chapters"]:
+        lines += [
+            f"### {_clock(chapter['start'])}-{_clock(chapter['end'])} {chapter['title']}{flags(chapter['problems'])}",
+            "",
+            (chapter["summary"] or "").strip() or "_(empty)_",
+            "",
+        ]
+    return "\n".join(lines)
+
+
+def save_video_outputs(folder: Path, job_dir: Path, log_text: str, result: Optional[Dict[str, Any]]) -> None:
+    """Keep everything one video produced in its own folder (see the module docstring)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "pipeline.log").write_text(log_text, encoding="utf-8")
+    if job_dir.is_dir():
+        shutil.copytree(job_dir, folder / "artifacts", dirs_exist_ok=True)
+    if not isinstance(result, dict):
+        return
+    (folder / "result.json").write_text(
+        json.dumps(result, ensure_ascii=False, indent=1, default=str), encoding="utf-8"
+    )
+    check = check_summary(result)
+    (folder / "summary_check.json").write_text(json.dumps(check, ensure_ascii=False, indent=1), encoding="utf-8")
+    (folder / "summary.md").write_text(render_summary_markdown(result, check), encoding="utf-8")
+
+
 def load_done_urls(csv_path: Path) -> set[str]:
     """URLs that already finished with status 'done' (a rerun skips them)."""
     if not csv_path.is_file():
@@ -279,11 +414,20 @@ def process_one(entry: Dict[str, Any], index: int, args: argparse.Namespace, pro
     finally:
         if is_temp and os.path.isfile(local):
             os.remove(local)
-        shutil.rmtree(f"./outputs/{job_id}", ignore_errors=True)
 
+    job_dir = Path(f"./outputs/{job_id}")
     text = tee.getvalue()
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    log_path.write_text(text, encoding="utf-8")
+    try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        log_path.write_text(text, encoding="utf-8")
+        if args.results_dir:
+            try:
+                result = outcome.result if outcome.successful() else None
+                save_video_outputs(Path(args.results_dir) / log_path.stem, job_dir, text, result)
+            except Exception as err:  # noqa: BLE001 - a Drive hiccup must not lose the CSV row
+                print(f"[BATCH] Could not save the outputs of {entry['url']}: {err!r}", flush=True)
+    finally:
+        shutil.rmtree(job_dir, ignore_errors=True)
     timing = parse_timing(text)
 
     if outcome.successful():
@@ -349,6 +493,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--out-csv", required=True)
     parser.add_argument("--log-dir", required=True, help="one full pipeline log per video")
     parser.add_argument("--work-dir", default="./storage/batch_tmp")
+    parser.add_argument("--results-dir", default="", help="keep every output of each video in <dir>/<index>_<id>/")
     parser.add_argument("--video-dir", default="", help="folder with pre-downloaded <video_id>.mp4 files")
     parser.add_argument("--max-duration", type=int, default=3600, help="reject YouTube videos longer than this (s)")
     parser.add_argument("--output-language", default="en")

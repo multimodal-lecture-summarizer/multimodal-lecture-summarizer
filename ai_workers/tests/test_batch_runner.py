@@ -1,5 +1,6 @@
 import csv
 import io
+import json
 
 from ai_workers import batch_runner as br
 
@@ -131,3 +132,60 @@ def test_acquire_prefers_a_predownloaded_copy_and_falls_back_to_youtube(tmp_path
     else:
         raise AssertionError("expected the download error to propagate")
     assert len(asked) == 1
+
+
+def _finished_result():
+    return {
+        "video_title": "Core Slicing",
+        "duration": 877.0,
+        "summary": "Core slicing isolates confidential virtual machines at the granularity of a core.",
+        "transcript_segments": [
+            {"start": 5.0, "end": 12.0, "text": "Today I will introduce core slicing."},
+            {"start": 15.0, "end": 22.0, "text": "Bare metal cloud gives strong isolation but poor flexibility."},
+        ],
+        "key_takeaways": [
+            {"timestamp": 5.0, "title": "Core Slicing", "description": "Today I will introduce core slicing"},
+            {"timestamp": 15.0, "title": "Never-ending side channels",
+             "description": "Never-ending side channels | SD|23 | Meltdown | Spectre | usenix"},
+        ],
+        "chapters": [
+            {"title": "Intro", "startTime": 0.0, "endTime": 14.0,
+             "summary": "Today I will introduce core slicing for confidential virtual machines."},
+            {"title": "Cloud", "startTime": 14.0, "endTime": 30.0,
+             "summary": "Summary of section Cloud (14s - 30s)."},
+        ],
+    }
+
+
+def test_check_summary_flags_raw_ocr_placeholders_and_unspoken_events():
+    check = br.check_summary(_finished_result())
+
+    assert check["summary_problems"] == []
+    assert check["key_events"][0]["problems"] == []
+    assert {"ocr_join", "not_spoken"} <= set(check["key_events"][1]["problems"])
+    assert check["chapters"][0]["problems"] == []
+    assert "placeholder" in check["chapters"][1]["problems"]
+    assert (check["n_key_events_flagged"], check["n_chapters_flagged"]) == (1, 1)
+
+
+def test_save_video_outputs_keeps_result_artifacts_log_and_summary(tmp_path):
+    job_dir = tmp_path / "outputs" / "job-1"
+    (job_dir / "keyframes").mkdir(parents=True)
+    (job_dir / "keyframes" / "scene_000.jpg").write_bytes(b"jpg")
+    folder = tmp_path / "results" / "02_MfSp7WJuz-8"
+
+    br.save_video_outputs(folder, job_dir, "[AUDIO +1.0s] start\n", _finished_result())
+
+    assert (folder / "artifacts" / "keyframes" / "scene_000.jpg").read_bytes() == b"jpg"
+    assert (folder / "pipeline.log").read_text(encoding="utf-8").startswith("[AUDIO")
+    assert json.loads((folder / "result.json").read_text(encoding="utf-8"))["video_title"] == "Core Slicing"
+    assert json.loads((folder / "summary_check.json").read_text(encoding="utf-8"))["n_chapters"] == 2
+    page = (folder / "summary.md").read_text(encoding="utf-8")
+    assert "# Core Slicing" in page and "[ocr_join" in page and "### 00:14-00:30 Cloud" in page
+
+
+def test_save_video_outputs_without_a_result_still_keeps_the_log(tmp_path):
+    folder = tmp_path / "03_failed"
+    br.save_video_outputs(folder, tmp_path / "missing", "Traceback ...", None)
+    assert (folder / "pipeline.log").exists()
+    assert not (folder / "result.json").exists()
