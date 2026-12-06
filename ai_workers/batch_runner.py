@@ -45,6 +45,8 @@ STAGES = (
     "timeline", "quality", "storage", "intermediate_ready", "summarizing",
 )
 ELEMENT_LABELS = ("table", "chart", "photo", "illustration")
+# Exit code asking the caller to start the runner again (EX_TEMPFAIL): see --max-rss-growth-mb.
+RESTART_EXIT_CODE = 75
 
 COLUMNS = (
     ["index", "group", "url", "video_id", "title", "status", "error", "started_at",
@@ -451,6 +453,30 @@ def process_one(entry: Dict[str, Any], index: int, args: argparse.Namespace, pro
     )
 
 
+def process_rss_mb() -> Optional[int]:
+    """Resident memory of this process in MB, or None where it cannot be read."""
+    try:
+        with open("/proc/self/status", encoding="utf-8") as status:
+            for line in status:
+                if line.startswith("VmRSS:"):
+                    return int(line.split()[1]) // 1024
+    except OSError:
+        pass
+    try:
+        import psutil
+
+        return int(psutil.Process().memory_info().rss // (1024 * 1024))
+    except Exception:  # noqa: BLE001 - memory reporting is best effort
+        return None
+
+
+def needs_restart(baseline_mb: Optional[int], current_mb: Optional[int], max_growth_mb: int) -> bool:
+    """True when this process grew more than max_growth_mb since the models were loaded."""
+    if max_growth_mb <= 0 or baseline_mb is None or current_mb is None:
+        return False
+    return current_mb - baseline_mb > max_growth_mb
+
+
 def run(args: argparse.Namespace) -> int:
     sources = json.loads(Path(args.sources).read_text(encoding="utf-8"))
     if args.limit:
@@ -466,8 +492,13 @@ def run(args: argparse.Namespace) -> int:
     print(f"[BATCH] Loading models once for {len(sources)} videos ({len(done)} already done)...", flush=True)
     run_prefetch(log=lambda message: print(f"[BATCH] {message}", flush=True))
     print(f"[BATCH] Models ready in {time.perf_counter() - started:.0f}s.", flush=True)
+    from ai_workers.core.resource_cleanup import get_available_memory_mb, release_worker_resources
+
+    baseline_mb = process_rss_mb()
+    print(f"[BATCH] RAM with models loaded: rss={baseline_mb} MB, available={get_available_memory_mb()} MB", flush=True)
 
     ok = failed = 0
+    pending = [entry["url"] for entry in sources if entry["url"] not in done]
     for index, entry in enumerate(sources, start=1):
         if entry["url"] in done:
             print(f"[BATCH] {index}/{len(sources)} skip (already done): {entry['url']}", flush=True)
@@ -488,6 +519,26 @@ def run(args: argparse.Namespace) -> int:
             f"download={row['download_sec']}s video={row['video_sec']}s {row['error'][:120]}",
             flush=True,
         )
+        pending.remove(entry["url"])
+
+        # Memory the pipeline keeps after a video (PaddleOCR on CPU, allocator caches) adds up over
+        # a batch until Colab kills the runtime mid-video. A fresh process starts from the
+        # post-load baseline again; the caller relaunches it and done videos are skipped.
+        release_worker_resources(f"batch video {index}")
+        rss_mb = process_rss_mb()
+        growth = rss_mb - baseline_mb if rss_mb is not None and baseline_mb is not None else None
+        print(
+            f"[BATCH] RAM after video {index}: rss={rss_mb} MB (+{growth} MB since models loaded), "
+            f"available={get_available_memory_mb()} MB",
+            flush=True,
+        )
+        if pending and needs_restart(baseline_mb, rss_mb, args.max_rss_growth_mb):
+            print(
+                f"[BATCH] Memory grew more than {args.max_rss_growth_mb} MB: stopping so a fresh process "
+                f"continues with the {len(pending)} remaining videos (exit code {RESTART_EXIT_CODE}).",
+                flush=True,
+            )
+            return RESTART_EXIT_CODE
     print(f"[BATCH] Finished: {ok} done, {failed} not done, {time.perf_counter() - started:.0f}s in total.", flush=True)
     return 0
 
@@ -505,6 +556,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument("--source-language", default="en")
     parser.add_argument("--summary-length", default="medium")
     parser.add_argument("--limit", type=int, default=0, help="process only the first N sources (smoke test)")
+    parser.add_argument(
+        "--max-rss-growth-mb", type=int, default=2000,
+        help=f"exit with code {RESTART_EXIT_CODE} once the process grew this much after loading the models, "
+             "so the caller can relaunch it (0 disables)",
+    )
     return parser.parse_args(argv)
 
 

@@ -190,3 +190,17 @@ def test_save_video_outputs_without_a_result_still_keeps_the_log(tmp_path):
     br.save_video_outputs(folder, tmp_path / "missing", "Traceback ...", None)
     assert (folder / "pipeline.log").exists()
     assert not (folder / "result.json").exists()
+
+
+def test_needs_restart_only_when_growth_exceeds_the_limit():
+    assert br.needs_restart(5000, 7001, 2000)
+    assert not br.needs_restart(5000, 7000, 2000)
+    assert not br.needs_restart(5000, 9000, 0)  # disabled
+    assert not br.needs_restart(None, 9000, 2000)  # memory unreadable: never restart
+    assert not br.needs_restart(5000, None, 2000)
+
+
+def test_max_rss_growth_defaults_and_can_be_disabled():
+    base = ["--sources", "s.json", "--out-csv", "o.csv", "--log-dir", "logs"]
+    assert br.parse_args(base).max_rss_growth_mb == 2000
+    assert br.parse_args(base + ["--max-rss-growth-mb", "0"]).max_rss_growth_mb == 0
