@@ -34,6 +34,20 @@ def test_compute_iou():
     assert 0.0 < iou < 1.0
 
 
+def test_screen_classes_covering_the_slide_are_dropped():
+    keep = object_tracker.keep_detection
+    # The whole recording read as a laptop, and the projected slide read as a TV.
+    assert not keep("laptop", 0.9, 0.95, 0.4)
+    assert not keep("tv", 0.8, 0.46, 0.4)
+    # A picture-in-picture speaker inset read as a TV at low confidence.
+    assert not keep("tv", 0.41, 0.03, 0.4)
+    # A laptop actually on the lecturer's desk.
+    assert keep("laptop", 0.8, 0.06, 0.4)
+    # Other classes keep the normal threshold and no size limit.
+    assert keep("person", 0.45, 0.6, 0.4)
+    assert not keep("person", 0.45, 0.001, 0.4)
+
+
 def test_tracker_init():
     tracker = ObjectDetectorTracker(device="cpu")
     assert tracker.device == "cpu"

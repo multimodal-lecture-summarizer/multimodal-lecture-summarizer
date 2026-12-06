@@ -255,6 +255,8 @@ export const SceneObjectExplorer: React.FC<SceneObjectExplorerProps> = ({
   const [selectedLabelFilter, setSelectedLabelFilter] = useState<string | null>(null);
   const [minConfidenceFilter, setMinConfidenceFilter] = useState<number>(0.35);
   const [showBoundingBoxes, setShowBoundingBoxes] = useState<boolean>(true);
+  // Width / height of the keyframe being shown; 16:9 until the image reports its real size.
+  const [keyframeAspect, setKeyframeAspect] = useState<number>(16 / 9);
   const [activeTab, setActiveTab] = useState<'tracks' | 'info'>('tracks');
 
   // Interactive 2-Way State: Synchronize Track Table and Keyframe Bounding Boxes
@@ -931,18 +933,34 @@ export const SceneObjectExplorer: React.FC<SceneObjectExplorerProps> = ({
             </div>
 
             {/* Canvas Area with CSS Percentage Bounding Boxes */}
-            <div className="relative w-full aspect-video max-h-[360px] bg-slate-950 flex items-center justify-center overflow-hidden select-none">
-              {keyframeImageUrl ? (
-                <img
-                  src={keyframeImageUrl}
-                  alt={t('scene.keyframe_alt', { n: activeDisplayIndex })}
-                  className="w-full h-full object-contain"
-                />
-              ) : (
+            {/* The box layer must cover exactly the drawn image. The frame is capped at 360px tall, so on a
+                wide panel it is wider than 16:9 and the image is letterboxed; percentages of the whole frame
+                would then stretch every box sideways. The inner wrapper keeps the image's own aspect ratio. */}
+            <div
+              className="relative w-full aspect-video max-h-[360px] bg-slate-950 flex items-center justify-center overflow-hidden select-none"
+              style={{ containerType: 'size' }}
+            >
+              {!keyframeImageUrl ? (
                 <div className="text-slate-500 text-xs font-body">
                   {t('scene.no_thumb')}
                 </div>
-              )}
+              ) : (
+              <div
+                className="relative"
+                style={{
+                  aspectRatio: keyframeAspect,
+                  width: `min(100cqw, calc(100cqh * ${keyframeAspect}))`,
+                }}
+              >
+                <img
+                  src={keyframeImageUrl}
+                  alt={t('scene.keyframe_alt', { n: activeDisplayIndex })}
+                  className="absolute inset-0 w-full h-full"
+                  onLoad={(e) => {
+                    const { naturalWidth, naturalHeight } = e.currentTarget;
+                    if (naturalWidth > 0 && naturalHeight > 0) setKeyframeAspect(naturalWidth / naturalHeight);
+                  }}
+                />
 
               {/* Bounding Box Layer */}
               {showBoundingBoxes &&
@@ -1014,6 +1032,8 @@ export const SceneObjectExplorer: React.FC<SceneObjectExplorerProps> = ({
                     </div>
                   );
                 })}
+              </div>
+              )}
             </div>
           </div>
 

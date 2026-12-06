@@ -22,6 +22,24 @@ HIGH_CONF_CLASSES: Set[str] = {
     "broccoli", "carrot", "donut", "pizza", "hot dog", "sandwich", "cake", "banana", "apple", "orange"
 }
 
+# Screen-like COCO classes. A recorded lecture is itself a screen: the projected slide or the whole
+# recording comes back as "laptop"/"tv", and a picture-in-picture speaker inset as "tv". A real device
+# on camera is rarely that large, so these classes need high confidence and a modest size.
+SCREEN_CLASSES: Set[str] = {"laptop", "tv", "tvmonitor", "cell phone"}
+SCREEN_MIN_CONF = 0.65
+SCREEN_MAX_AREA = 0.25
+# Boxes smaller than this share of the frame are distant noise.
+MIN_BOX_AREA = 0.005
+
+
+def keep_detection(label: str, conf: float, area: float, min_conf: float) -> bool:
+    """Whether a detection is reported: confidence per class group, and size limits."""
+    if area < MIN_BOX_AREA:
+        return False
+    if label in SCREEN_CLASSES:
+        return conf >= SCREEN_MIN_CONF and area <= SCREEN_MAX_AREA
+    return conf >= (0.65 if label in HIGH_CONF_CLASSES else min_conf)
+
 
 def compute_iou(box1: List[float], box2: List[float]) -> float:
     """Calculate Intersection over Union (IoU) between two bounding boxes [x1, y1, x2, y2]."""
@@ -178,11 +196,6 @@ class ObjectDetectorTracker:
                 conf = float(scores[idx])
                 label = self.model.label(int(class_ids[idx]))
 
-                # Anti-flicker / confidence filtering
-                min_c = 0.65 if label in HIGH_CONF_CLASSES else self.conf_threshold
-                if conf < min_c:
-                    continue
-
                 track_id = None
 
                 x1_norm = max(0.0, min(1.0, xyxy[0] / max(1, orig_w)))
@@ -191,8 +204,7 @@ class ObjectDetectorTracker:
                 y2_norm = max(0.0, min(1.0, xyxy[3] / max(1, orig_h)))
 
                 bbox_area = max(0.0, x2_norm - x1_norm) * max(0.0, y2_norm - y1_norm)
-                # Discard boxes occupying less than 0.5% of frame (distant speck noise)
-                if bbox_area < 0.005:
+                if not keep_detection(label, conf, bbox_area, self.conf_threshold):
                     continue
 
                 detected.append({
@@ -381,19 +393,12 @@ class ObjectDetectorTracker:
                         for xyxy, conf, cls_id, track_num in tracked:
                             label = self.model.label(cls_id)
 
-                            # Stricter confidence filter for high-FP outdoor / food classes
-                            min_c = 0.65 if label in HIGH_CONF_CLASSES else self.conf_threshold
-                            if conf < min_c:
-                                continue
-
                             x1_n = max(0.0, min(1.0, xyxy[0] / max(1, w_f)))
                             y1_n = max(0.0, min(1.0, xyxy[1] / max(1, h_f)))
                             x2_n = max(0.0, min(1.0, xyxy[2] / max(1, w_f)))
                             y2_n = max(0.0, min(1.0, xyxy[3] / max(1, h_f)))
                             b_area = max(0.0, x2_n - x1_n) * max(0.0, y2_n - y1_n)
-
-                            # Discard distant noise boxes (<0.5% screen area)
-                            if b_area < 0.005:
+                            if not keep_detection(label, conf, b_area, self.conf_threshold):
                                 continue
 
                             is_edge = (x1_n <= 0.015 or x2_n >= 0.985 or y1_n <= 0.015 or y2_n >= 0.985)
