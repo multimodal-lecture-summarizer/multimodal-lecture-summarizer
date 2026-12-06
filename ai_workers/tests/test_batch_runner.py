@@ -222,6 +222,36 @@ def test_save_video_outputs_without_a_result_still_keeps_the_log(tmp_path):
     assert not (folder / "result.json").exists()
 
 
+def test_a_killed_video_is_retried_once_then_recorded_and_skipped(tmp_path):
+    out_csv = tmp_path / "run.csv"
+    sources = [{"url": "https://www.youtube.com/watch?v=FLWvcdfGPxs", "group": "A"},
+               {"url": "https://www.youtube.com/watch?v=HVRRL9Ky6Eo", "group": "A"}]
+    marker = br.running_marker(out_csv)
+
+    assert br.settle_killed_video(out_csv, sources) == {}  # nothing was killed
+
+    marker.write_text(json.dumps({"url": sources[1]["url"], "attempts": 1}), encoding="utf-8")
+    assert br.settle_killed_video(out_csv, sources) == {sources[1]["url"]: 1}  # first kill: try again
+    assert br.load_done_urls(out_csv) == set()
+
+    marker.write_text(json.dumps({"url": sources[1]["url"], "attempts": 2}), encoding="utf-8")
+    assert br.settle_killed_video(out_csv, sources) == {}
+    assert not marker.exists()
+    assert br.load_done_urls(out_csv) == {sources[1]["url"]}  # recorded 'killed', so skipped
+    with out_csv.open(encoding="utf-8-sig") as handle:
+        row = next(csv.DictReader(handle))
+    assert (row["status"], row["index"], row["video_id"]) == ("killed", "2", "HVRRL9Ky6Eo")
+
+
+def test_tee_writes_the_log_as_it_comes(tmp_path):
+    log = tmp_path / "logs" / "04_HVRRL9Ky6Eo.log"
+    tee = br._Tee(io.StringIO(), live_log=log)
+    tee.write("[SEMANTIC +208.0s] OCR starts\n")
+    # Readable before the video ends: a killed process leaves this behind.
+    assert log.read_text(encoding="utf-8") == "[SEMANTIC +208.0s] OCR starts\n"
+    tee.close()
+
+
 def test_needs_restart_only_when_growth_exceeds_the_limit():
     assert br.needs_restart(5000, 7001, 2000)
     assert not br.needs_restart(5000, 7000, 2000)

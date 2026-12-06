@@ -49,6 +49,9 @@ ELEMENT_LABELS = ("table", "chart", "photo", "illustration")
 RESTART_EXIT_CODE = 75
 # Where scene_detector saves keyframe images when R2 is not configured (as in batch runs).
 KEYFRAME_STORE = Path("storage") / "mock_r2_bucket" / "keyframes"
+# A video whose process was killed this many times is recorded as 'killed' and skipped; the first
+# retry runs in a fresh process, which has the most free RAM.
+MAX_KILLED_ATTEMPTS = 2
 
 COLUMNS = (
     ["index", "group", "url", "video_id", "title", "status", "error", "started_at",
@@ -315,11 +318,26 @@ def save_video_outputs(
 
 
 def load_done_urls(csv_path: Path) -> set[str]:
-    """URLs that already finished with status 'done' (a rerun skips them)."""
+    """URLs a rerun skips: finished ('done'), or killed by the OOM killer on every attempt ('killed').
+
+    Delete a video's 'killed' row from the CSV to try it again.
+    """
     if not csv_path.is_file():
         return set()
     with csv_path.open(newline="", encoding="utf-8-sig") as handle:
-        return {row["url"] for row in csv.DictReader(handle) if row.get("status") == "done"}
+        return {row["url"] for row in csv.DictReader(handle) if row.get("status") in ("done", "killed")}
+
+
+def running_marker(csv_path: Path) -> Path:
+    """File naming the video being processed; left behind when the process is killed mid-video."""
+    return csv_path.with_name(csv_path.stem + ".running.json")
+
+
+def read_marker(marker: Path) -> Optional[Dict[str, Any]]:
+    try:
+        return json.loads(marker.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def append_row(csv_path: Path, row: Dict[str, Any]) -> None:
@@ -335,18 +353,31 @@ def append_row(csv_path: Path, row: Dict[str, Any]) -> None:
 class _Tee(io.TextIOBase):
     """Collects everything written to it; progress lines are also echoed to the real console."""
 
-    def __init__(self, echo) -> None:
+    def __init__(self, echo, live_log: Optional[Path] = None) -> None:
         self._echo = echo
         self._lock = threading.Lock()
         self._chunks: List[str] = []
         self._partial = ""
+        # Written as it comes, so the log of a video survives when the OOM killer ends the process.
+        self._live = None
+        if live_log is not None:
+            live_log.parent.mkdir(parents=True, exist_ok=True)
+            self._live = live_log.open("w", encoding="utf-8", buffering=1)
 
     def writable(self) -> bool:
         return True
 
+    def close(self) -> None:
+        with self._lock:
+            if self._live is not None:
+                self._live.close()
+                self._live = None
+
     def write(self, text: str) -> int:
         with self._lock:
             self._chunks.append(text)
+            if self._live is not None:
+                self._live.write(text)
             # tqdm redraws with \r, so a progress line can precede the next log line without a \n.
             *lines, self._partial = re.split(r"[\r\n]", self._partial + text)
             self._partial = self._partial[-2000:]
@@ -420,7 +451,7 @@ def process_one(entry: Dict[str, Any], index: int, args: argparse.Namespace, pro
 
     job_id = str(uuid.uuid4())
     log_path = Path(args.log_dir) / f"{index:02d}_{youtube_id(entry['url']) or Path(entry['url']).stem}.log"
-    tee = _Tee(sys.__stdout__)
+    tee = _Tee(sys.__stdout__, live_log=log_path)
     started = time.perf_counter()
     try:
         with contextlib.redirect_stdout(tee), contextlib.redirect_stderr(tee):
@@ -436,6 +467,7 @@ def process_one(entry: Dict[str, Any], index: int, args: argparse.Namespace, pro
             )
         wall_sec = time.perf_counter() - started
     finally:
+        tee.close()
         if is_temp and os.path.isfile(local):
             os.remove(local)
 
@@ -497,12 +529,40 @@ def needs_restart(baseline_mb: Optional[int], current_mb: Optional[int], max_gro
     return current_mb - baseline_mb > max_growth_mb
 
 
+def settle_killed_video(out_csv: Path, sources: List[Dict[str, Any]]) -> Dict[str, int]:
+    """Handle a video the previous process was killed on (its marker is still there).
+
+    Returns {url: attempts so far} when it gets another attempt; after MAX_KILLED_ATTEMPTS it gets a
+    'killed' CSV row instead, so the batch moves on to the next video.
+    """
+    marker = running_marker(out_csv)
+    killed = read_marker(marker)
+    if not killed:
+        return {}
+    url, attempts = killed.get("url"), int(killed.get("attempts", 1))
+    position = next((i for i, entry in enumerate(sources, start=1) if entry["url"] == url), None)
+    if position is None:
+        marker.unlink(missing_ok=True)
+        return {}
+    if attempts < MAX_KILLED_ATTEMPTS:
+        print(f"[BATCH] The process was killed during {url} (out of RAM?); retrying it in this fresh process.",
+              flush=True)
+        return {url: attempts}
+    error = f"process killed {attempts} times while processing this video (out of RAM?); see its log"
+    append_row(out_csv, build_row(sources[position - 1], position, status="killed", error=error))
+    marker.unlink(missing_ok=True)
+    print(f"[BATCH] {position}/{len(sources)} killed {attempts} times, skipped: {url}", flush=True)
+    return {}
+
+
 def run(args: argparse.Namespace) -> int:
     sources = json.loads(Path(args.sources).read_text(encoding="utf-8"))
     if args.limit:
         sources = sources[: args.limit]
     out_csv = Path(args.out_csv)
+    retries = settle_killed_video(out_csv, sources)
     done = load_done_urls(out_csv)
+    marker = running_marker(out_csv)
 
     # Heavy imports stay here so the helpers above can be tested without the pipeline's dependencies.
     from ai_workers.core.model_prefetch import run_prefetch
@@ -521,15 +581,19 @@ def run(args: argparse.Namespace) -> int:
     pending = [entry["url"] for entry in sources if entry["url"] not in done]
     for index, entry in enumerate(sources, start=1):
         if entry["url"] in done:
-            print(f"[BATCH] {index}/{len(sources)} skip (already done): {entry['url']}", flush=True)
+            print(f"[BATCH] {index}/{len(sources)} skip (done or killed before): {entry['url']}", flush=True)
             continue
         print(f"[BATCH] {index}/{len(sources)} start: {entry['url']}", flush=True)
+        marker.write_text(
+            json.dumps({"url": entry["url"], "attempts": retries.get(entry["url"], 0) + 1}), encoding="utf-8"
+        )
         try:
             row = process_one(entry, index, args, process_video)
         except Exception as err:  # noqa: BLE001 - one bad video must not stop the batch
             traceback.print_exc()
             row = build_row(entry, index, status="error", error=f"{type(err).__name__}: {str(err)[:300]}")
         append_row(out_csv, row)
+        marker.unlink(missing_ok=True)
         if row["status"] == "done":
             ok += 1
         else:
