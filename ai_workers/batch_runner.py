@@ -171,6 +171,8 @@ _PLACEHOLDER_PREFIXES = (
     "Segment description:", "Mô tả phân đoạn:",
 )
 _MIN_SECTION_WORDS = 6
+# Under this a summary of an 8-16 minute lecture is a one-liner, not a summary (medium caps at 240).
+_MIN_SUMMARY_WORDS = 60
 
 
 def _normalize(text: str) -> str:
@@ -209,6 +211,8 @@ def check_summary(result: Dict[str, Any]) -> Dict[str, Any]:
     transcript = _normalize(" ".join(seg.get("text", "") for seg in result.get("transcript_segments") or []))
     summary = (result.get("summary") or "").strip()
     summary_problems = ["empty"] if not summary else (["ocr_join"] if " | " in summary else [])
+    if summary and len(summary.split()) < _MIN_SUMMARY_WORDS:
+        summary_problems.append("too_short")
 
     seen: set = set()
     chapters = []
@@ -221,7 +225,7 @@ def check_summary(result: Dict[str, Any]) -> Dict[str, Any]:
             "problems": _text_problems(chapter.get("summary", ""), seen),
         })
 
-    seen = set()
+    seen, seen_titles = set(), set()
     events = []
     for item in result.get("key_takeaways") or []:
         if isinstance(item, dict):
@@ -231,6 +235,12 @@ def check_summary(result: Dict[str, Any]) -> Dict[str, Any]:
         problems = _text_problems(description, seen)
         if description and transcript and _normalize(description) not in transcript:
             problems.append("not_spoken")  # not a sentence of the transcript (slide text or caption)
+        first_letter = next((ch for ch in description if ch.isalpha()), "")
+        if first_letter.islower():
+            problems.append("mid_sentence")  # starts inside a sentence: a cut ASR window, not a sentence
+        if title and _normalize(title) in seen_titles:
+            problems.append("title_repeat")
+        seen_titles.add(_normalize(title))
         events.append({"time": start, "title": title, "description": description, "problems": problems})
 
     return {

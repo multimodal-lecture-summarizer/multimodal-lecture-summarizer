@@ -365,7 +365,10 @@ class ExtractiveFallbackTests(unittest.TestCase):
         for item in takeaways:
             self.assertNotIn("|", item["description"])
             self.assertIn(item["description"], spoken)
-            self.assertEqual(item["title"], "Core Slicing: Closing the gap between leaky")
+        # One slide covers every event: its heading titles one of them, the others get their own words.
+        titles = [item["title"] for item in takeaways]
+        self.assertEqual(titles.count("Core Slicing: Closing the gap between leaky"), 1)
+        self.assertEqual(len(set(titles)), len(titles))
 
     # -------------------------------------------------------------------------
     # Case 7: Sparse / Minimal / Audio-only / Slide-only Inputs do not crash

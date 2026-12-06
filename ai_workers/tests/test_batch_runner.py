@@ -160,12 +160,30 @@ def _finished_result():
 def test_check_summary_flags_raw_ocr_placeholders_and_unspoken_events():
     check = br.check_summary(_finished_result())
 
-    assert check["summary_problems"] == []
+    assert check["summary_problems"] == ["too_short"]  # 13 words for a 14-minute talk
     assert check["key_events"][0]["problems"] == []
     assert {"ocr_join", "not_spoken"} <= set(check["key_events"][1]["problems"])
     assert check["chapters"][0]["problems"] == []
     assert "placeholder" in check["chapters"][1]["problems"]
     assert (check["n_key_events_flagged"], check["n_chapters_flagged"]) == (1, 1)
+
+
+def test_check_summary_flags_repeated_titles_and_events_cut_mid_sentence():
+    result = _finished_result()
+    result["summary"] = " ".join(["word"] * 80)
+    result["transcript_segments"].append(
+        {"start": 30.0, "end": 50.0, "text": "method We also talked about how to predict size"}
+    )
+    result["key_takeaways"] = [
+        {"timestamp": 5.0, "title": "Core Slicing", "description": "Today I will introduce core slicing"},
+        {"timestamp": 30.0, "title": "Core Slicing", "description": "method We also talked about how to predict size"},
+    ]
+
+    check = br.check_summary(result)
+
+    assert check["summary_problems"] == []
+    assert check["key_events"][0]["problems"] == []
+    assert set(check["key_events"][1]["problems"]) == {"mid_sentence", "title_repeat"}
 
 
 def test_save_video_outputs_keeps_result_artifacts_log_and_summary(tmp_path):

@@ -417,6 +417,7 @@ class ExtractiveSummarizer:
             scores = [sc for _, sc in spoken]
         selected = self._select_diverse_sentences(candidates, scores, max_sentences=n_takeaways)
         takeaways = []
+        used_titles: set = set()
         for s in selected:
             text = s["text"].strip()
             if text.endswith("."):
@@ -424,10 +425,12 @@ class ExtractiveSummarizer:
             start_ts = float(s.get("start", 0.0))
             time_str = format_time(start_ts)
 
+            # A slide can stay on screen for minutes; its heading names only the first event there.
             title = slide_heading(slides or [], start_ts)
-            if not title:
+            if not title or title.lower() in used_titles:
                 words = text.split()
                 title = " ".join(words[:6]) + "…" if len(words) > 7 else text
+            used_titles.add(title.lower())
 
             takeaways.append({
                 "timestamp": round(start_ts, 2),
