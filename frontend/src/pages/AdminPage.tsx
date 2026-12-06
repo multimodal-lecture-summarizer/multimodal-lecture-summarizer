@@ -172,9 +172,9 @@ const DURATION_PRESETS = [
   { label: '30 phút (1.800s)', value: 1800 },
   { label: '45 phút (2.700s)', value: 2700 },
   { label: '60 phút / 1 giờ (3.600s)', value: 3600 },
-  { label: '120 phút / 2 giờ (7.200s)', value: 7200 },
-  { label: '180 phút / 3 giờ (10.800s)', value: 10800 },
 ];
+// The backend refuses anything above its hard ceiling (MAX_DURATION_CEILING_SECONDS).
+const MAX_DURATION_CEILING = 3600;
 
 const FILE_SIZE_PRESETS = [
   { label: '100 MB', value: 100 },
@@ -1435,7 +1435,9 @@ export const AdminPage: React.FC = () => {
                           <input
                             type="number"
                             value={maxDuration}
-                            onChange={(e) => setMaxDuration(parseInt(e.target.value) || 0)}
+                            min={1}
+                            max={MAX_DURATION_CEILING}
+                            onChange={(e) => setMaxDuration(Math.min(MAX_DURATION_CEILING, parseInt(e.target.value) || 0))}
                             className="w-full font-mono font-bold text-slate-800 outline-none"
                           />
                           <span className="text-[10px] text-slate-400 font-mono">giây (~{Math.round(maxDuration / 60)} phút)</span>

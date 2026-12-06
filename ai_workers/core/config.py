@@ -22,6 +22,9 @@ class WorkerSettings(BaseSettings):
     PROCESS_SOFT_MIN_AVAILABLE_MEMORY_MB: int = 700
     PROCESS_MEMORY_RETRY_SECONDS: int = 30
     PROCESS_MEMORY_RETRY_INTERVAL_SECONDS: int = 5
+    # Videos longer than this (seconds) are refused at preflight; 0 turns the check off.
+    # Same value as the backend's MAX_DURATION_CEILING_SECONDS.
+    MAX_VIDEO_DURATION_SECONDS: int = 3600
 
     # Run the audio branch (ASR + diarization) and visual branch (scenes + semantic) of one job
     # concurrently. Needs enough VRAM/RAM for both model sets; on OOM the failed branch re-runs

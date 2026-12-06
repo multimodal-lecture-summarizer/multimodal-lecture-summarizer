@@ -3,6 +3,8 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 from app.services.video_inspector import (
+    duration_limit,
+    video_duration_seconds,
     inspect_video_streams,
     validate_video_standards,
     normalize_codec_name,
@@ -183,6 +185,29 @@ class TestVideoInspectorService(unittest.TestCase):
         valid, err = validate_video_standards(metadata, std)
         self.assertFalse(valid)
         self.assertIn("Dung lượng video", err)
+
+    def test_admin_max_duration_never_exceeds_the_hard_ceiling(self):
+        from app.core.config import settings
+
+        ceiling = settings.MAX_DURATION_CEILING_SECONDS
+        self.assertEqual(duration_limit(VideoStandard(max_duration=ceiling * 3)), ceiling)
+        self.assertEqual(duration_limit(VideoStandard(max_duration=900)), 900)
+
+        metadata = {
+            "valid": True,
+            "video": {"codec_name": "h264", "width": 1280, "height": 720},
+            "format": {"duration": ceiling + 60.0, "size_mb": 10.0},
+        }
+        valid, err = validate_video_standards(
+            metadata, VideoStandard(max_duration=ceiling * 3, max_file_size=500, allowed_codecs=["h264"])
+        )
+        self.assertFalse(valid)
+        self.assertIn("Thời lượng video", err)
+
+    def test_video_duration_seconds_prefers_container_then_stream(self):
+        self.assertEqual(video_duration_seconds({"format": {"duration": 12.5}, "video": {"duration": 9}}), 12.5)
+        self.assertEqual(video_duration_seconds({"format": {}, "video": {"duration": 9}}), 9.0)
+        self.assertEqual(video_duration_seconds(None), 0.0)
 
     def test_schema_codecs_normalization(self):
         # Test comma-separated string normalization

@@ -100,6 +100,9 @@ class Settings(BaseSettings):
 
     # Backup Default Video Standards (Actual standards loaded from DB)
     DEFAULT_MAX_DURATION_SECONDS: int = 3600
+    # Hard ceiling on video length. The admin's max_duration can be lower, never higher: a 57-minute
+    # lecture already takes ~20 minutes and most of a Colab GPU's memory to process.
+    MAX_DURATION_CEILING_SECONDS: int = 3600
     DEFAULT_ALLOWED_FORMATS: str = "mp4,avi,mkv"
     DEFAULT_MAX_FILE_SIZE_MB: int = 500
 

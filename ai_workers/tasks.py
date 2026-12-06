@@ -310,7 +310,9 @@ def process_video(self, job_id: str, video_path: str, config_stack: str = "hybri
         video_streams_info = None
         if os.path.exists(local_video_path):
             try:
-                from app.services.video_inspector import inspect_video_streams, validate_video_standards
+                from app.services.video_inspector import (
+                    inspect_video_streams, validate_video_standards, video_duration_seconds,
+                )
                 video_streams_info = inspect_video_streams(local_video_path)
                 
                 # Fetch active standard from DB
@@ -332,6 +334,17 @@ def process_video(self, job_id: str, video_path: str, config_stack: str = "hybri
                         err_msg = f"Tệp video không đáp ứng tiêu chuẩn kỹ thuật: {val_err}"
                         log_step(err_msg, "failed", 100)
                         raise ValueError(err_msg)
+
+                # The worker's own ceiling holds even when it cannot read the standards table
+                # (the Colab worker has no access to the backend database).
+                duration_cap = worker_settings.MAX_VIDEO_DURATION_SECONDS
+                probed_duration = video_duration_seconds(video_streams_info)
+                if duration_cap > 0 and probed_duration > duration_cap:
+                    err_msg = (
+                        f"Video dài {probed_duration:.0f} giây, vượt giới hạn {duration_cap} giây của hệ thống."
+                    )
+                    log_step(err_msg, "failed", 100)
+                    raise ValueError(err_msg)
 
                 v_info = video_streams_info.get("video") or {}
                 log_step(

@@ -30,7 +30,7 @@ from app.models.job import Job
 from app.models.summary import Summary
 from app.services.r2 import r2_service
 from app.services.chromadb import chromadb_service
-from app.services.video_inspector import inspect_video_streams, validate_video_standards
+from app.services.video_inspector import duration_limit, inspect_video_streams, validate_video_standards
 
 router = APIRouter(route_class=CamelCaseAPIRoute)
 
@@ -176,10 +176,11 @@ def inspect_preflight(
     pass_fps = fps >= 15.0 or fps == 0.0
     msg_fps = f"{fps:.1f} FPS (Tốc độ khung hình mượt mà)" if pass_fps else f"{fps:.1f} FPS (Dưới ngưỡng khuyến nghị 15 FPS)"
 
-    pass_duration = duration <= standard.max_duration if duration > 0 else True
+    max_duration = duration_limit(standard)
+    pass_duration = duration <= max_duration if duration > 0 else True
     mins = int(duration // 60)
     secs = int(duration % 60)
-    max_mins = int(standard.max_duration // 60)
+    max_mins = int(max_duration // 60)
     if pass_duration:
         msg_duration = f"Thời lượng {mins}m {secs}s nằm trong giới hạn (≤ {max_mins} phút)"
     else:
@@ -231,7 +232,7 @@ def inspect_preflight(
             "id": "duration",
             "name": "Thời lượng bài giảng",
             "detected": f"{mins}m {secs}s" if duration else "Hợp lệ",
-            "standard": f"≤ {max_mins} phút ({standard.max_duration}s)",
+            "standard": f"≤ {max_mins} phút ({max_duration}s)",
             "passed": pass_duration,
             "message": msg_duration,
         },
@@ -388,9 +389,10 @@ def upload_video(
             if existing_video.duration:
                 duration = existing_video.duration
 
-    if duration > 0.0 and duration > standard.max_duration:
+    max_duration = duration_limit(standard)
+    if duration > 0.0 and duration > max_duration:
         raise ValidationException(
-            message=f"Video duration ({duration:.1f} seconds) exceeds maximum allowed duration ({standard.max_duration} seconds)"
+            message=f"Video duration ({duration:.1f} seconds) exceeds maximum allowed duration ({max_duration} seconds)"
         )
 
     # 2c. Deduplication Guard: If user just submitted this video within 15s and it's already pending/processing, return it
@@ -504,7 +506,7 @@ def upload_video(
                 "summary_length": norm_summary_length,
                 "source_language": source_language,
             },
-            max_duration=standard.max_duration,
+            max_duration=max_duration,
             r2_enabled=r2_service.enabled,
             cpu_worker=settings.CPU_WORKER_ENABLED,
         )
@@ -651,6 +653,11 @@ def update_standards(
     if not standard:
         standard = VideoStandard()
 
+    ceiling = settings.MAX_DURATION_CEILING_SECONDS
+    if standard_in.max_duration <= 0 or (ceiling > 0 and standard_in.max_duration > ceiling):
+        raise ValidationException(
+            message=f"Thời lượng tối đa phải nằm trong khoảng 1–{ceiling} giây (giới hạn cứng của hệ thống)."
+        )
     standard.max_duration = standard_in.max_duration
     standard.allowed_formats = standard_in.allowed_formats
     standard.max_file_size = standard_in.max_file_size

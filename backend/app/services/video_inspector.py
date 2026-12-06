@@ -16,6 +16,22 @@ from typing import Any, Optional, Tuple
 logger = logging.getLogger(__name__)
 
 
+def video_duration_seconds(file_metadata: Optional[dict]) -> float:
+    """Duration from inspect_video_streams output (container first, then video stream); 0 when unknown."""
+    fmt = (file_metadata or {}).get("format") or {}
+    video = (file_metadata or {}).get("video") or {}
+    return float(fmt.get("duration") or video.get("duration") or 0.0)
+
+
+def duration_limit(active_standard: Any) -> int:
+    """Longest video (seconds) the system accepts: the standard's max_duration, capped by the hard ceiling."""
+    from app.core.config import settings
+
+    ceiling = settings.MAX_DURATION_CEILING_SECONDS
+    configured = getattr(active_standard, "max_duration", None) or settings.DEFAULT_MAX_DURATION_SECONDS
+    return min(int(configured), ceiling) if ceiling > 0 else int(configured)
+
+
 def parse_fraction(val: Any) -> float:
     """Parse frame rate or ratio string like '30/1' or '30000/1001' into float."""
     if not val:
@@ -326,7 +342,7 @@ def validate_video_standards(
         )
 
     # 3. Validate Duration
-    max_duration = getattr(active_standard, "max_duration", 3600) or 3600
+    max_duration = duration_limit(active_standard)
     if duration > 0 and duration > max_duration:
         return (
             False,
