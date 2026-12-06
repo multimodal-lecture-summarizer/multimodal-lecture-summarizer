@@ -10,6 +10,7 @@ from __future__ import annotations
 import gc
 import logging
 import queue
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -99,6 +100,39 @@ def pipeline_batch_size(chunk_count: int) -> int:
     """
     batch = max(1, worker_settings.QWEN_ASR_BATCH_SIZE)
     return max(1, min(batch, -(-chunk_count // 2)))
+
+
+def _bare(token: str) -> str:
+    return re.sub(r"[^\w]", "", token).lower()
+
+
+# How far ahead in the text a word may be found; skips text tokens the aligner left out.
+_PUNCTUATE_LOOKAHEAD = 6
+
+
+def punctuate_words(text: str, words: list[str]) -> list[str]:
+    """The aligner's words with the punctuation and casing of the same words in the ASR text.
+
+    Qwen3-ForcedAligner returns bare words ("there"), while the ASR text has "there.". Without the
+    periods, segments never end on a sentence and summaries quote cut-off 20-second windows. Words
+    are matched in order; a word not found within a few text tokens is kept as the aligner gave it.
+    """
+    tokens = text.split()
+    keys = [_bare(t) for t in tokens]
+    out: list[str] = []
+    position = 0
+    for word in words:
+        key = _bare(word)
+        match = next(
+            (i for i in range(position, min(position + _PUNCTUATE_LOOKAHEAD, len(tokens))) if key and keys[i] == key),
+            None,
+        )
+        if match is None:
+            out.append(word)
+        else:
+            out.append(tokens[match])
+            position = match + 1
+    return out
 
 
 def build_segments(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -334,15 +368,15 @@ class QwenEnglishTranscriber(AudioTranscriber):
                         for (offset, _chunk), result in zip(batch, results):
                             if result.text.strip():
                                 texts.append(result.text.strip())
-                            for ts in result.time_stamps or []:
-                                word = ts.text.strip()
-                                if word:
-                                    # Timestamps are assumed to be seconds (README does not say; verify on a real clip).
-                                    words.append({
-                                        "word": word,
-                                        "start": offset + float(ts.start_time),
-                                        "end": offset + float(ts.end_time),
-                                    })
+                            stamps = [ts for ts in result.time_stamps or [] if ts.text.strip()]
+                            spelled = punctuate_words(result.text or "", [ts.text.strip() for ts in stamps])
+                            for ts, word in zip(stamps, spelled):
+                                # Timestamps are assumed to be seconds (README does not say; verify on a real clip).
+                                words.append({
+                                    "word": word,
+                                    "start": offset + float(ts.start_time),
+                                    "end": offset + float(ts.end_time),
+                                })
                         done += len(batch)
                         print(
                             f"[ASR] Chunks {done}/{len(chunks)} done at {time.perf_counter() - started:.1f}s.",

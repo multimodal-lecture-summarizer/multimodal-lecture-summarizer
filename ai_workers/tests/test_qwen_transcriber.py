@@ -10,6 +10,7 @@ from ai_workers.modules.audio_v2.qwen_transcriber import (
     SAMPLE_RATE,
     QwenEnglishTranscriber,
     build_segments,
+    punctuate_words,
     split_audio_chunks,
 )
 from ai_workers.modules.audio_v2.transcriber import AudioTranscriber
@@ -56,6 +57,42 @@ def test_build_segments_hard_cut_after_twenty_seconds():
 
 def test_build_segments_empty():
     assert build_segments([]) == []
+
+
+def test_punctuate_words_restores_text_punctuation_and_casing():
+    text = "Hello, I'm Josh. Today we're going to talk about regression."
+    aligned = ["hello", "i'm", "josh", "today", "we're", "going", "to", "talk", "about", "regression"]
+    assert punctuate_words(text, aligned) == [
+        "Hello,", "I'm", "Josh.", "Today", "we're", "going", "to", "talk", "about", "regression.",
+    ]
+
+
+def test_punctuate_words_keeps_words_it_cannot_find_and_stays_in_order():
+    text = "It costs twenty three dollars. Fine."
+    # The aligner spelled the number differently and the text has a token it skipped.
+    assert punctuate_words(text, ["it", "costs", "23", "dollars", "fine"]) == [
+        "It", "costs", "23", "dollars.", "Fine.",
+    ]
+    assert punctuate_words("", ["a", "b"]) == ["a", "b"]
+
+
+def test_transcribe_cuts_segments_on_sentences_from_the_asr_text():
+    # The real aligner returns bare words; the periods come only from the ASR text.
+    words = "one two three four five six seven eight".split()
+    fake_result = SimpleNamespace(
+        text="One two three four. Five six seven eight.",
+        time_stamps=[SimpleNamespace(text=w, start_time=i * 2.0, end_time=i * 2.0 + 1.5) for i, w in enumerate(words)],
+    )
+    fake_model = SimpleNamespace(transcribe=lambda **kw: [fake_result])
+    audio = np.zeros(SAMPLE_RATE * 20, dtype=np.float32)
+
+    with patch.object(AudioTranscriber, "__init__", lambda self, config=None: setattr(self, "device", "cpu")), \
+         patch.object(QwenEnglishTranscriber, "load_samples", return_value=audio), \
+         patch.object(QwenEnglishTranscriber, "denoise_samples", side_effect=lambda s: s), \
+         patch.object(QwenEnglishTranscriber, "_load_model", return_value=fake_model):
+        out = QwenEnglishTranscriber().transcribe("x.wav", "en")
+
+    assert [s["text"] for s in out["segments"]] == ["One two three four.", "Five six seven eight."]
 
 
 def test_transcribe_offsets_chunk_timestamps():
