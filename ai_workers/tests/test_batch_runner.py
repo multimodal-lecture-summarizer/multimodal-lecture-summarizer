@@ -180,6 +180,7 @@ def test_save_video_outputs_keeps_result_artifacts_log_and_summary(tmp_path):
     assert (folder / "pipeline.log").read_text(encoding="utf-8").startswith("[AUDIO")
     assert json.loads((folder / "result.json").read_text(encoding="utf-8"))["video_title"] == "Core Slicing"
     assert json.loads((folder / "summary_check.json").read_text(encoding="utf-8"))["n_chapters"] == 2
+    assert json.loads((folder / "slide_elements.json").read_text(encoding="utf-8"))["elements"] == 0
     page = (folder / "summary.md").read_text(encoding="utf-8")
     assert "# Core Slicing" in page and "[ocr_join" in page and "### 00:14-00:30 Cloud" in page
 

@@ -107,6 +107,21 @@ def test_detect_slide_elements_adds_field_next_to_coco_boxes(tmp_path):
     assert "detected_objects" not in scenes[2]
 
 
+def test_detect_slide_elements_attaches_the_ocr_lines_inside_each_box(tmp_path):
+    keyframe = tmp_path / "kf.jpg"
+    cv2.imwrite(str(keyframe), np.zeros((100, 100, 3), dtype=np.uint8))
+    scene = {"keyframe_path": str(keyframe), "ocr_blocks": [
+        {"line_index": 0, "text": "Latency (ms)", "bbox_norm": [0.3, 0.5, 0.5, 0.55]},  # inside the table box
+        {"line_index": 1, "text": "Slide title", "bbox_norm": [0.6, 0.05, 0.9, 0.1]},   # outside both boxes
+    ]}
+
+    sed.detect_slide_elements([scene], detector=make_detector(FakeYolo(TWO_BOXES)))
+
+    table, chart = scene["detected_objects"]["slide_elements"]
+    assert (table["label"], table["text"], table["ocr_line_indices"]) == ("table", "Latency (ms)", [0])
+    assert (chart["text"], chart["ocr_line_indices"]) == ("", [])
+
+
 def test_missing_weights_file_fails_with_hint(tmp_path):
     with pytest.raises(FileNotFoundError, match="SLIDE_ELEMENT_DETECTOR_WEIGHTS"):
         sed.SlideElementDetector(str(tmp_path / "selected.pt"), "cpu")

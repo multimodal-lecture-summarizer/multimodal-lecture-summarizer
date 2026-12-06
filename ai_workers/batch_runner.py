@@ -15,7 +15,8 @@ finishes, so an interrupted run loses nothing and a rerun skips videos already d
 With --results-dir every video also gets a folder `<index>_<video_id>/` holding everything the
 pipeline produced: result.json (the full process_video result), artifacts/ (keyframes and other
 files from the job's output folder), pipeline.log, summary.md (summary, key events and chapter
-summaries, readable) and summary_check.json (problems found in each of those).
+summaries, readable), summary_check.json (problems found in each of those) and slide_elements.json
+(how much slide OCR landed inside tables, charts, photos and illustrations, with every such text).
 """
 
 from __future__ import annotations
@@ -288,6 +289,10 @@ def save_video_outputs(folder: Path, job_dir: Path, log_text: str, result: Optio
     check = check_summary(result)
     (folder / "summary_check.json").write_text(json.dumps(check, ensure_ascii=False, indent=1), encoding="utf-8")
     (folder / "summary.md").write_text(render_summary_markdown(result, check), encoding="utf-8")
+    from ai_workers.modules.visual_v2.element_text import element_text_stats
+
+    elements = element_text_stats(result.get("scenes") or [])
+    (folder / "slide_elements.json").write_text(json.dumps(elements, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def load_done_urls(csv_path: Path) -> set[str]:

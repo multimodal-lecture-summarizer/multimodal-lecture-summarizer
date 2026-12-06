@@ -22,6 +22,7 @@ import numpy as np
 
 from ai_workers.core.config import worker_settings
 from ai_workers.core.model_load_lock import MODEL_LOAD_LOCK
+from ai_workers.modules.visual_v2.element_text import link_ocr_to_elements
 from ai_workers.modules.visual_v2.resident_models import SLIDE_ELEMENT_SLOT, visual_resident_enabled
 
 logger = logging.getLogger("ai_workers.modules.visual_v2.slide_element_detector")
@@ -149,6 +150,9 @@ def preload_slide_element_detector() -> None:
 def detect_slide_elements(scenes: List[Dict[str, Any]], detector: Optional[SlideElementDetector] = None) -> Dict[str, int]:
     """Add `detected_objects.slide_elements` to every scene with a keyframe; returns label counts.
 
+    Each element also carries the OCR lines inside it (`ocr_line_indices`, `text`), so OCR must
+    have run on the scenes first (it does: the semantic stage comes before this one).
+
     The boxes sit next to the COCO `keyframe_bboxes` and `tracks_summary` so the stored
     `detected_objects_json` carries them without a schema change.
     """
@@ -169,6 +173,8 @@ def detect_slide_elements(scenes: List[Dict[str, Any]], detector: Optional[Slide
         except Exception as err:  # noqa: BLE001
             logger.warning(f"[SlideEl] Failed on keyframe '{path}': {err}")
             continue
+        # OCR ran earlier on this same keyframe: each element gets the lines printed inside it.
+        link_ocr_to_elements(elements, scene.get("ocr_blocks") or [])
         detected = scene.get("detected_objects") or {"keyframe_bboxes": [], "tracks_summary": []}
         detected["slide_elements"] = elements
         scene["detected_objects"] = detected
