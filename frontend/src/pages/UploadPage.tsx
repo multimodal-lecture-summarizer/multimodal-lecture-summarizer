@@ -49,7 +49,8 @@ export const UploadPage: React.FC = () => {
   const [stagedFile, setStagedFile] = useState<File | null>(null);
   const [stagedUrl, setStagedUrl] = useState<string | null>(null);
   const [selectedSummaryLength, setSelectedSummaryLength] = useState<SummaryLength>('medium');
-  const [sourceLanguage, setSourceLanguage] = useState<'auto' | 'vi' | 'en'>('auto');
+  // The system processes English lectures only; the backend ignores any other value.
+  const sourceLanguage = 'en';
 
   // Client-side Video Validation & Standards State
   const [standards, setStandards] = useState<VideoStandardConfig>(() => normalizeVideoStandards(null));
@@ -747,22 +748,10 @@ export const UploadPage: React.FC = () => {
               </form>
             </div>
 
-            <div className="mt-8">
-              <label htmlFor="source-language" className="text-xs font-bold uppercase tracking-wider text-slate-700">
-                {t('upload.source_language')}
-              </label>
-              <select
-                id="source-language"
-                value={sourceLanguage}
-                onChange={(event) => setSourceLanguage(event.target.value as 'auto' | 'vi' | 'en')}
-                disabled={isProcessing}
-                className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800"
-              >
-                <option value="auto">{t('upload.source_language_auto')}</option>
-                <option value="vi">{t('upload.source_language_vi')}</option>
-                <option value="en">{t('upload.source_language_en')}</option>
-              </select>
-            </div>
+            <p className="mt-8 text-xs text-slate-600">
+              <span className="font-bold uppercase tracking-wider text-slate-700">{t('upload.source_language')}:</span>{' '}
+              {t('upload.source_language_en')}
+            </p>
 
             {/* Summary Depth Selection Cards */}
             <div className="mt-8 mb-4">

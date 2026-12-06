@@ -4,6 +4,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.exceptions import NotFoundException, ValidationException
 from app.middleware.case_converter import CamelCaseAPIRoute
@@ -311,7 +312,7 @@ def resummarize_video(
         utterances = ckpt_data.get("utterances", [])
         keyframes = ckpt_data.get("keyframes", [])
         chapters = ckpt_data.get("chapters", summary.chapters_json or [])
-        output_language = ckpt_data.get("output_language", getattr(current_user, "output_language", "en") or "en")
+        output_language = settings.PIPELINE_LANGUAGE
     else:
         # Reconstruct from DB
         raw_transcript = summary.transcript_text or ""
@@ -354,7 +355,7 @@ def resummarize_video(
                 "object_counts": sc.object_counts_json or {},
             })
         chapters = summary.chapters_json or []
-        output_language = getattr(current_user, "output_language", "en") or "en"
+        output_language = settings.PIPELINE_LANGUAGE
 
     # Invoke Summarizer with target length
     summarizer = Summarizer()

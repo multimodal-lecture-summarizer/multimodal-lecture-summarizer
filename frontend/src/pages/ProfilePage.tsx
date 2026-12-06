@@ -43,14 +43,7 @@ export const ProfilePage: React.FC = () => {
       flag: "🇺🇸",
       desc: t("profile.output_language_en_desc"),
     },
-    {
-      id: "vi",
-      label: t("profile.output_language_vi"),
-      code: "VI",
-      flag: "🇻🇳",
-      desc: t("profile.output_language_vi_desc"),
-    },
-  ];
+  ]; // The system summarizes English lectures only (backend PIPELINE_LANGUAGE).
 
   const handleLanguageChange = async (newLang: string) => {
     if (newLang === outputLanguage && !savingLanguage) return;

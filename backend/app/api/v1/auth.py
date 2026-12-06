@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from app.core.database import get_db
-from app.core.exceptions import AlreadyExistsException, AuthException, NotFoundException
+from app.core.exceptions import AlreadyExistsException, AuthException, NotFoundException, ValidationException
 from app.core.config import settings
 from app.middleware.case_converter import CamelCaseAPIRoute
 from app.schemas import (
@@ -119,7 +119,7 @@ def get_me(current_user: User = Depends(get_current_active_user)):
     "/me/preferences",
     response_model=BaseDTO[UserDTO],
     summary="Update current user preferences (such as AI output language)",
-    description="Updates user configuration preferences like output_language ('en', 'vi', etc.).",
+    description="Updates user configuration preferences. output_language only accepts the system language ('en').",
 )
 def update_preferences(
     payload: UserPreferencesUpdate,
@@ -127,7 +127,11 @@ def update_preferences(
     current_user: User = Depends(get_current_active_user),
 ):
     """Updates user preferences like output_language in database."""
-    target_lang = (payload.output_language or "en").strip().lower()
+    target_lang = (payload.output_language or settings.PIPELINE_LANGUAGE).strip().lower()
+    if target_lang != settings.PIPELINE_LANGUAGE:
+        raise ValidationException(
+            message=f"Hệ thống chỉ hỗ trợ ngôn ngữ đầu ra '{settings.PIPELINE_LANGUAGE}'."
+        )
     current_user.output_language = target_lang
     db.commit()
     db.refresh(current_user)

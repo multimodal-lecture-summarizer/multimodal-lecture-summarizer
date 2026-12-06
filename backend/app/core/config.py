@@ -100,6 +100,9 @@ class Settings(BaseSettings):
 
     # Backup Default Video Standards (Actual standards loaded from DB)
     DEFAULT_MAX_DURATION_SECONDS: int = 3600
+    # The website processes English lectures only: speech goes straight to Qwen3-ASR and summaries are
+    # written in English by LED. Upload forms and user preferences cannot change it.
+    PIPELINE_LANGUAGE: str = "en"
     # Hard ceiling on video length. The admin's max_duration can be lower, never higher: a 57-minute
     # lecture already takes ~20 minutes and most of a Colab GPU's memory to process.
     MAX_DURATION_CEILING_SECONDS: int = 3600

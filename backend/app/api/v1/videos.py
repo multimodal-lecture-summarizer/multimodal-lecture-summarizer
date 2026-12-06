@@ -292,9 +292,8 @@ def upload_video(
 ):
     """Processes upload request, validates standards, stores metadata, runs background AI tasks."""
     url = original_url or originalUrl
-    source_language = (language or "auto").strip().lower()
-    if source_language not in ("vi", "en"):
-        source_language = "auto"
+    # The `language` form field is still accepted from older clients but no longer chosen by the user.
+    source_language = settings.PIPELINE_LANGUAGE
 
     # 1. Fetch current validation standards
     standard = db.query(VideoStandard).order_by(VideoStandard.standard_id.desc()).first()
@@ -491,7 +490,7 @@ def upload_video(
 
     try:
         from app.core.celery_app import celery_app
-        user_lang = getattr(current_user, "output_language", "en") or "en"
+        user_lang = settings.PIPELINE_LANGUAGE
         valid_lengths = {"short", "medium", "detailed"}
         chosen_len = (summaryLength or summary_length or "medium").strip().lower()
         norm_summary_length = chosen_len if chosen_len in valid_lengths else "medium"
