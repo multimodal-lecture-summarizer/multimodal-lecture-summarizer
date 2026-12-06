@@ -185,6 +185,18 @@ def test_save_video_outputs_keeps_result_artifacts_log_and_summary(tmp_path):
     assert "# Core Slicing" in page and "[ocr_join" in page and "### 00:14-00:30 Cloud" in page
 
 
+def test_save_video_outputs_copies_keyframes_from_the_local_bucket(tmp_path):
+    # The pipeline writes keyframes to storage/mock_r2_bucket/keyframes/<job_id>, outside outputs/<job_id>.
+    keyframe_dir = tmp_path / br.KEYFRAME_STORE / "job-2"
+    keyframe_dir.mkdir(parents=True)
+    (keyframe_dir / "scene_001.jpg").write_bytes(b"jpg")
+    folder = tmp_path / "results" / "01_yIYKR4sgzI8"
+
+    br.save_video_outputs(folder, tmp_path / "outputs" / "job-2", "log", _finished_result(), keyframe_dir)
+
+    assert (folder / "artifacts" / "keyframes" / "scene_001.jpg").read_bytes() == b"jpg"
+
+
 def test_save_video_outputs_without_a_result_still_keeps_the_log(tmp_path):
     folder = tmp_path / "03_failed"
     br.save_video_outputs(folder, tmp_path / "missing", "Traceback ...", None)

@@ -47,6 +47,8 @@ STAGES = (
 ELEMENT_LABELS = ("table", "chart", "photo", "illustration")
 # Exit code asking the caller to start the runner again (EX_TEMPFAIL): see --max-rss-growth-mb.
 RESTART_EXIT_CODE = 75
+# Where scene_detector saves keyframe images when R2 is not configured (as in batch runs).
+KEYFRAME_STORE = Path("storage") / "mock_r2_bucket" / "keyframes"
 
 COLUMNS = (
     ["index", "group", "url", "video_id", "title", "status", "error", "started_at",
@@ -277,12 +279,17 @@ def render_summary_markdown(result: Dict[str, Any], check: Dict[str, Any]) -> st
     return "\n".join(lines)
 
 
-def save_video_outputs(folder: Path, job_dir: Path, log_text: str, result: Optional[Dict[str, Any]]) -> None:
+def save_video_outputs(
+    folder: Path, job_dir: Path, log_text: str, result: Optional[Dict[str, Any]],
+    keyframe_dir: Optional[Path] = None,
+) -> None:
     """Keep everything one video produced in its own folder (see the module docstring)."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "pipeline.log").write_text(log_text, encoding="utf-8")
     if job_dir.is_dir():
         shutil.copytree(job_dir, folder / "artifacts", dirs_exist_ok=True)
+    if keyframe_dir is not None and keyframe_dir.is_dir():
+        shutil.copytree(keyframe_dir, folder / "artifacts" / "keyframes", dirs_exist_ok=True)
     if not isinstance(result, dict):
         return
     (folder / "result.json").write_text(
@@ -423,6 +430,8 @@ def process_one(entry: Dict[str, Any], index: int, args: argparse.Namespace, pro
             os.remove(local)
 
     job_dir = Path(f"./outputs/{job_id}")
+    # Without R2 the scene detector writes keyframes to the local stand-in bucket, not the job folder.
+    keyframe_dir = KEYFRAME_STORE / job_id
     text = tee.getvalue()
     try:
         log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -430,11 +439,12 @@ def process_one(entry: Dict[str, Any], index: int, args: argparse.Namespace, pro
         if args.results_dir:
             try:
                 result = outcome.result if outcome.successful() else None
-                save_video_outputs(Path(args.results_dir) / log_path.stem, job_dir, text, result)
+                save_video_outputs(Path(args.results_dir) / log_path.stem, job_dir, text, result, keyframe_dir)
             except Exception as err:  # noqa: BLE001 - a Drive hiccup must not lose the CSV row
                 print(f"[BATCH] Could not save the outputs of {entry['url']}: {err!r}", flush=True)
     finally:
         shutil.rmtree(job_dir, ignore_errors=True)
+        shutil.rmtree(keyframe_dir, ignore_errors=True)
     timing = parse_timing(text)
 
     if outcome.successful():
