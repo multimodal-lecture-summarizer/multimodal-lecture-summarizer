@@ -57,6 +57,25 @@ CUE_PHRASES = [
 ]
 
 
+def ocr_lines(ocr_text: str) -> List[str]:
+    """Separate text blocks of a slide's OCR: the OCR stage joins blocks with " | ", older data with newlines."""
+    return [part.strip() for line in (ocr_text or "").split("\n") for part in line.split(" | ") if part.strip()]
+
+
+def slide_heading(slides: List[Dict[str, Any]], at_seconds: float, max_words: int = 8) -> str:
+    """First multi-word OCR block of the slide on screen at a time (its heading, as OCR reads top-down)."""
+    for s in slides:
+        s_start = float(s.get("start_seconds", s.get("timestamp", 0.0)))
+        s_end = float(s.get("end_seconds", s_start + 5.0))
+        if s_start <= at_seconds < s_end:
+            for block in ocr_lines(s.get("ocr_text") or ""):
+                words = block.split()
+                if len(words) >= 2:
+                    return " ".join(words[:max_words]).rstrip(".,;:|")
+            return ""
+    return ""
+
+
 class ExtractiveSummarizer:
     """Lightweight deterministic extractive summarizer for fallback operation."""
 
@@ -147,7 +166,7 @@ class ExtractiveSummarizer:
 
             # If OCR text contains substantive bullet points
             if ocr_text:
-                for line in ocr_text.split("\n"):
+                for line in ocr_lines(ocr_text):
                     line_clean = self._clean_sentence_text(line)
                     words = self._tokenize(line_clean)
                     if len(words) >= 3 and len(words) <= self.max_sentence_words:
@@ -248,11 +267,12 @@ class ExtractiveSummarizer:
             # Length normalization (damped by length^0.75)
             tfidf_score = raw_tfidf / (len(tokens) ** 0.75)
 
-            # 2. Multimodal OCR & Visual overlap boost
+            # 2. Multimodal boost: speech that repeats what is on screen. Slide text itself is skipped;
+            # it overlaps its own slide completely and would outrank every spoken sentence.
             c_start = c["start"]
             c_end = c["end"]
             multimodal_boost = 0.0
-            for v_start, v_end, v_tokens, v_imp in visual_windows:
+            for v_start, v_end, v_tokens, v_imp in (visual_windows if c.get("source") == "speech" else []):
                 # Check timestamp overlap or adjacency within 5s
                 if max(c_start, v_start) <= min(c_end, v_end) or abs(c_start - v_start) <= 5.0:
                     overlap_count = len(set(meaningful_tokens) & v_tokens)
@@ -363,7 +383,7 @@ class ExtractiveSummarizer:
                 ocr = (s.get("ocr_text") or "").strip()
                 cap = (s.get("caption") or s.get("description") or "").strip()
                 if ocr:
-                    first_line = ocr.split("\n")[0].strip()
+                    first_line = next(iter(ocr_lines(ocr)), "")
                     if first_line:
                         return f"Main slide content: {first_line}." if is_en else f"Nội dung slide chính: {first_line}."
                 if cap and cap not in ["[Nhạc nền / Im lặng]", "Slide"]:
@@ -378,14 +398,23 @@ class ExtractiveSummarizer:
         candidates: List[Dict[str, Any]],
         scores: List[float],
         max_takeaways: int = 6,
+        slides: Optional[List[Dict[str, Any]]] = None,
     ) -> List[Dict[str, Any]]:
-        """Extract 4-6 distinct key takeaway events with actual timestamps and concrete titles."""
+        """Extract 4-6 distinct key takeaway events with actual timestamps and concrete titles.
+
+        Events are what the lecturer said; slide text is used only when there is too little speech.
+        The title is the heading of the slide on screen at that moment.
+        """
         def format_time(secs: float) -> str:
             m = int(secs) // 60
             s = int(secs) % 60
             return f"{m:02d}:{s:02d}"
 
         n_takeaways = max(4, min(max_takeaways, len(candidates)))
+        spoken = [(c, sc) for c, sc in zip(candidates, scores) if c.get("source") == "speech"]
+        if len(spoken) >= n_takeaways:
+            candidates = [c for c, _ in spoken]
+            scores = [sc for _, sc in spoken]
         selected = self._select_diverse_sentences(candidates, scores, max_sentences=n_takeaways)
         takeaways = []
         for s in selected:
@@ -395,11 +424,10 @@ class ExtractiveSummarizer:
             start_ts = float(s.get("start", 0.0))
             time_str = format_time(start_ts)
 
-            words = text.split()
-            if len(words) > 7:
-                title = " ".join(words[:5])
-            else:
-                title = text
+            title = slide_heading(slides or [], start_ts)
+            if not title:
+                words = text.split()
+                title = " ".join(words[:6]) + "…" if len(words) > 7 else text
 
             takeaways.append({
                 "timestamp": round(start_ts, 2),
@@ -621,7 +649,9 @@ class ExtractiveSummarizer:
             max_takeaways_target = 5
 
         # 3. Key takeaways (scaled according to length tier)
-        key_takeaways = self._extract_key_takeaways(candidates, scores, max_takeaways=max_takeaways_target)
+        key_takeaways = self._extract_key_takeaways(
+            candidates, scores, max_takeaways=max_takeaways_target, slides=slides
+        )
 
         # 4. Update chapters with chapter-scoped summaries
         updated_chapters: List[Dict[str, Any]] = []

@@ -341,6 +341,32 @@ class ExtractiveFallbackTests(unittest.TestCase):
         self.assertIn("gradient descent", exec_summary.lower())
         self.assertIn("cnn", exec_summary.lower())
 
+    def test_key_events_quote_the_lecturer_under_the_slide_heading(self):
+        """Slide OCR arrives as blocks joined by ' | ' (heading, authors, logos, burned-in captions).
+        Key events must not be that blob: they are spoken sentences, titled by the slide heading."""
+        slides = [{
+            "start_seconds": 0.0,
+            "end_seconds": 60.0,
+            "ocr_text": "Core Slicing: Closing the gap between leaky | confidentialVMs andbare-metalcloud | "
+                        "Ziqiao Zhou, Yizhou Shan, Weidong Cui | usenix | ASSOCIATION | STEMS",
+        }]
+        utterances = [
+            {"start": 5.0, "end": 12.0, "text": "Today I will introduce core slicing for confidential virtual machines."},
+            {"start": 15.0, "end": 22.0, "text": "Bare metal cloud gives strong isolation but poor flexibility."},
+            {"start": 25.0, "end": 32.0, "text": "Side channel attacks keep breaking shared processor cores."},
+            {"start": 35.0, "end": 42.0, "text": "Our design isolates guests and hosts at the boundary of a core."},
+            {"start": 45.0, "end": 52.0, "text": "Two lightweight hardware features make this practical today."},
+        ]
+        result = ExtractiveSummarizer().generate_fallback(utterances, slides=slides, chapters=[], output_language="en")
+
+        takeaways = result["key_takeaways"]
+        self.assertGreaterEqual(len(takeaways), 4)
+        spoken = {u["text"].rstrip(".") for u in utterances}
+        for item in takeaways:
+            self.assertNotIn("|", item["description"])
+            self.assertIn(item["description"], spoken)
+            self.assertEqual(item["title"], "Core Slicing: Closing the gap between leaky")
+
     # -------------------------------------------------------------------------
     # Case 7: Sparse / Minimal / Audio-only / Slide-only Inputs do not crash
     # -------------------------------------------------------------------------
