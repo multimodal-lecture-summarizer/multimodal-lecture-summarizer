@@ -124,8 +124,9 @@ class WorkerSettings(BaseSettings):
     # Interleave cleaned slide OCR into the LED input; false restores transcript-only input.
     LED_INCLUDE_OCR: bool = True
     # Minimum new tokens for LED's final note only (map/reduce notes unchanged); 0 = benchmarked v1 profile.
-    # tib-summ-v2 picks the value on its dev split.
-    LED_MIN_NEW_TOKENS: int = 0
+    # 128 chosen on the 10-shortest batch: with 0, 3/10 summaries stopped under 60 words; the arXiv
+    # padding that a forced length adds is removed by led_cleanup.
+    LED_MIN_NEW_TOKENS: int = 128
     # true: cut LED output with summary_delivery.deliver (the tib-summ-v2 rule); false: legacy sentence_prefix.
     SUMMARY_DELIVERY_V2: bool = False
 

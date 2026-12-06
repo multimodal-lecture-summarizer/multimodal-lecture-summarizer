@@ -340,6 +340,13 @@ def build_led_result(
             f"~{last_note['output_tokens']}/{last_note['budget']} token ra."
         )
 
+    from ai_workers.modules.summarization.led_cleanup import clean_led_output
+
+    cleaned, removed = clean_led_output(raw)
+    if removed:
+        _say(f"Đã lọc khỏi đầu ra LED: {', '.join(removed)} ({len(raw.split())} -> {len(cleaned.split())} từ).")
+    raw = cleaned
+
     word_cap = WORD_CAPS.get(length_key, WORD_CAPS["medium"])
     if worker_settings.SUMMARY_DELIVERY_V2:
         from ai_workers.modules.summarization.summary_delivery import deliver

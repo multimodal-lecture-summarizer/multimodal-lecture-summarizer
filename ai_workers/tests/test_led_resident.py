@@ -20,7 +20,7 @@ class _FakeLed:
     def encode(self, text):
         return text.split()
 
-    def generate(self, ids, budget):
+    def generate(self, ids, budget, min_new_tokens=0):
         if self.fail:
             raise RuntimeError("oom")
         return "Alpha beta gamma. Delta epsilon."

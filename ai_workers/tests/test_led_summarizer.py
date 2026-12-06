@@ -108,7 +108,7 @@ class _FakeLed:
     def encode(self, text):
         return _encode(text)
 
-    def generate(self, ids, budget):
+    def generate(self, ids, budget, min_new_tokens=0):
         return self.text
 
     def close(self):
