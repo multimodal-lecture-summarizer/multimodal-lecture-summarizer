@@ -100,3 +100,39 @@ def test_extract_handles_empty_result_and_engine_error(tmp_path, monkeypatch):
     scenes = [{"keyframe_path": _png(tmp_path, "b.png")}]
     analyzer.extract_ocr_paddleocr(scenes)
     assert scenes[0]["ocr_text"] == "" and scenes[0]["ocr_blocks"] == []
+
+
+def test_ocr_runs_on_one_thread_whichever_thread_calls_it(tmp_path, monkeypatch):
+    import threading
+
+    seen = []
+
+    class _ThreadRecorder(_FakeOcr):
+        def ocr(self, path, cls=True):
+            seen.append(threading.get_ident())
+            return [None]
+
+    monkeypatch.setattr(semantic, "load_paddleocr", lambda: _ThreadRecorder())
+    analyzer = semantic.SemanticAnalyzer.__new__(semantic.SemanticAnalyzer)
+    path = _png(tmp_path)
+    workers = [threading.Thread(target=analyzer.extract_ocr_paddleocr, args=([{"keyframe_path": path}],))
+               for _ in range(3)]
+    for worker in workers:
+        worker.start()
+        worker.join()
+    assert len(seen) == 3 and len(set(seen)) == 1
+    assert seen[0] not in {worker.ident for worker in workers}
+
+
+def test_onednn_error_reloads_engine_once_and_reads_the_slide(tmp_path, monkeypatch):
+    good = [[_line([[0, 0], [100, 0], [100, 20], [0, 20]], "Title", 0.99)]]
+    reloads = []
+    monkeypatch.setattr(semantic, "load_paddleocr",
+                        lambda: _FakeOcr(exc=RuntimeError("could not execute a primitive")))
+    monkeypatch.setattr(semantic, "_reload_paddleocr_without_onednn",
+                        lambda: reloads.append(1) or _FakeOcr(good))
+    scenes = [{"keyframe_path": _png(tmp_path)}, {"keyframe_path": _png(tmp_path, "b.png")}]
+    analyzer = semantic.SemanticAnalyzer.__new__(semantic.SemanticAnalyzer)
+    analyzer.extract_ocr_paddleocr(scenes)
+    assert reloads == [1]
+    assert [s["ocr_text"] for s in scenes] == ["Title", "Title"]

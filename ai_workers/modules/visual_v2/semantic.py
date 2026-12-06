@@ -5,6 +5,7 @@ import gc
 import cv2
 import numpy as np
 import torch
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from PIL import Image
 from transformers import CLIPProcessor, CLIPModel, AutoProcessor, AutoModelForCausalLM
@@ -27,26 +28,51 @@ from ai_workers.modules.visual_v2.florence_runtime import (
     verify_florence_model,
 )
 
-def _build_paddleocr():
+def _build_paddleocr(enable_mkldnn: bool | None = None):
     # Imported here to avoid slow loading if not needed
     from paddleocr import PaddleOCR
     import logging
     logging.getLogger("ppocr").setLevel(logging.WARNING)  # Suppress noisy logs
 
+    extra = {} if enable_mkldnn is None else {"enable_mkldnn": enable_mkldnn}
     try:
         return PaddleOCR(
             use_angle_cls=True,
             lang=worker_settings.PADDLEOCR_LANG,
             use_gpu=worker_settings.PADDLEOCR_USE_GPU and torch.cuda.is_available(),
+            **extra,
         )
     except Exception as init_err:
         print(f"[Semantic] Fallback init for PaddleOCR: {init_err}")
-        return PaddleOCR(lang=worker_settings.PADDLEOCR_LANG)
+        return PaddleOCR(lang=worker_settings.PADDLEOCR_LANG, **extra)
+
+
+# Paddle's CPU oneDNN kernels keep per-thread state. A resident engine built in one thread (the
+# start-up prefetch) and called from the fresh branch thread of each video failed on every image
+# of every other video with "could not execute a primitive". So the engine is built and called
+# only on this one long-lived thread.
+_OCR_THREAD = ThreadPoolExecutor(max_workers=1, thread_name_prefix="paddleocr")
+_ONEDNN_ERROR = "could not execute a primitive"
+
+
+def _on_ocr_thread(fn, *args, **kwargs):
+    return _OCR_THREAD.submit(fn, *args, **kwargs).result()
+
+
+def _load_paddleocr_here(enable_mkldnn: bool | None = None):
+    build = lambda: _build_paddleocr(enable_mkldnn)  # noqa: E731
+    return OCR_SLOT.get_or_load(build) if visual_resident_enabled() else build()
 
 
 def load_paddleocr():
     """The PaddleOCR engine; kept loaded between jobs when residency is on."""
-    return OCR_SLOT.get_or_load(_build_paddleocr) if visual_resident_enabled() else _build_paddleocr()
+    return _on_ocr_thread(_load_paddleocr_here)
+
+
+def _reload_paddleocr_without_onednn():
+    """Last resort when oneDNN still fails: a plain CPU engine, slower but it reads the slides."""
+    OCR_SLOT.clear()
+    return _on_ocr_thread(_load_paddleocr_here, False)
 
 
 def _parse_ocr_lines(lines: Any, img_w: int, img_h: int, max_blocks: int = 200) -> list[dict[str, Any]]:
@@ -793,6 +819,7 @@ class SemanticAnalyzer:
         try:
             print("[Semantic] Loading PaddleOCR model...")
             ocr = load_paddleocr()
+            reloaded = False
 
             for scene in scenes:
                 path = scene.get("keyframe_path")
@@ -802,7 +829,15 @@ class SemanticAnalyzer:
                     continue
 
                 try:
-                    result = ocr.ocr(path, cls=True)
+                    try:
+                        result = _on_ocr_thread(ocr.ocr, path, cls=True)
+                    except Exception as e:
+                        if reloaded or _ONEDNN_ERROR not in str(e):
+                            raise
+                        print(f"[Semantic] PaddleOCR oneDNN error ({e}); reloading it without oneDNN.")
+                        ocr = _reload_paddleocr_without_onednn()
+                        reloaded = True
+                        result = _on_ocr_thread(ocr.ocr, path, cls=True)
                     lines = result[0] if result and result[0] else []
                     # ocr_text keeps the legacy format: summarizer code depends on it.
                     text_blocks = [line[1][0] for line in lines]

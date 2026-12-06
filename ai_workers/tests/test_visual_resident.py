@@ -83,7 +83,7 @@ def test_clip_is_reloaded_each_job_when_not_resident():
 
 
 def test_paddleocr_engine_is_kept_only_when_resident():
-    with patch.object(semantic, "_build_paddleocr", side_effect=lambda: object()) as build:
+    with patch.object(semantic, "_build_paddleocr", side_effect=lambda enable_mkldnn=None: object()) as build:
         with patch.object(semantic, "visual_resident_enabled", return_value=True):
             assert semantic.load_paddleocr() is semantic.load_paddleocr()
         assert build.call_count == 1
