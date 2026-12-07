@@ -135,6 +135,38 @@ def punctuate_words(text: str, words: list[str]) -> list[str]:
     return out
 
 
+_DECIMAL_HEAD = re.compile(r"[$€£]?\d+\.?")
+# The two halves of a split decimal are timed back to back (0 s apart on real output); a sentence that
+# ends on a number and a next one that starts with a digit leave a pause between them.
+_DECIMAL_MAX_GAP = 0.3
+
+
+def join_split_decimals(words: list[dict[str, Any]], text: str) -> int:
+    """Join numbers the aligner split at the decimal point, in place; return how many were joined.
+
+    "4.5 milliseconds" comes back as "4." + "5" (or "4" + "5"). The period then ends the segment, so
+    a key event or chapter starts at "5 milliseconds" and the number reads wrong everywhere.
+    """
+    joined = 0
+    i = 0
+    while i < len(words) - 1:
+        head, tail = words[i], words[i + 1]
+        h, t = head["word"], tail["word"]
+        digits = re.match(r"\d+", t)
+        if (
+            digits
+            and _DECIMAL_HEAD.fullmatch(h)
+            and tail["start"] - head["end"] <= _DECIMAL_MAX_GAP
+            and (h.endswith(".") or f"{h}.{digits.group()}" in text)
+        ):
+            head["word"] = h.rstrip(".") + "." + t
+            head["end"] = tail["end"]
+            del words[i + 1]
+            joined += 1
+        i += 1
+    return joined
+
+
 def build_segments(words: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Group timed words into segments using the same cut rules as the Whisper path."""
     segments: list[dict[str, Any]] = []
@@ -409,6 +441,9 @@ class QwenEnglishTranscriber(AudioTranscriber):
                 f"(largest step back {largest:.2f}s); moved them forward.",
                 flush=True,
             )
+        joined = join_split_decimals(words, full_text)
+        if joined:
+            print(f"[ASR] Joined {joined} numbers the aligner split at the decimal point.", flush=True)
         validate_words(words, full_text, len(raw) / SAMPLE_RATE)
         segments = build_segments(words)
         print(f"[OK] Completed Qwen3-ASR transcription. Text length: {len(full_text)} characters.")

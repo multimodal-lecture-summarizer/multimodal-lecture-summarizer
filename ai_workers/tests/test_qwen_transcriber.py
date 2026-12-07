@@ -10,6 +10,7 @@ from ai_workers.modules.audio_v2.qwen_transcriber import (
     SAMPLE_RATE,
     QwenEnglishTranscriber,
     build_segments,
+    join_split_decimals,
     punctuate_words,
     split_audio_chunks,
 )
@@ -74,6 +75,26 @@ def test_punctuate_words_keeps_words_it_cannot_find_and_stays_in_order():
         "It", "costs", "23", "dollars.", "Fine.",
     ]
     assert punctuate_words("", ["a", "b"]) == ["a", "b"]
+
+
+def test_split_decimal_is_joined_so_the_segment_does_not_end_on_it():
+    # Real aligner output (DeToX talk): "a 9." | "9% hit rate", the halves 0 s apart.
+    words = [_w("from", 0.0, 3.0), _w("4.", 3.0, 5.5), _w("5", 5.5, 5.8), _w("milliseconds.", 5.8, 6.5)]
+    assert join_split_decimals(words, "") == 1
+    assert words[1] == _w("4.5", 3.0, 5.8)
+    assert [s["text"] for s in build_segments(words)] == ["from 4.5 milliseconds."]
+
+    bare = [_w("a", 0.0, 0.2), _w("9", 0.2, 0.4), _w("9%", 0.4, 0.6)]
+    assert join_split_decimals(bare, "gets a 9.9% hit rate") == 1
+    assert bare[1]["word"] == "9.9%"
+
+
+def test_numbers_that_are_not_one_decimal_stay_apart():
+    pause = [_w("chapter", 0.0, 0.5), _w("4.", 0.5, 1.0), _w("5", 2.0, 2.3)]
+    assert join_split_decimals(pause, "") == 0
+    no_dot = [_w("25", 0.0, 0.3), _w("25", 0.3, 0.6)]  # "twenty five ... twenty five", no "25.25" in text
+    assert join_split_decimals(no_dot, "25 percent on 25 percent") == 0
+    assert len(pause) == 3 and len(no_dot) == 2
 
 
 def test_transcribe_cuts_segments_on_sentences_from_the_asr_text():
