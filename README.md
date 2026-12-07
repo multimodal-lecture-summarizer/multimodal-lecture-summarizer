@@ -44,7 +44,7 @@ VIDEO-SUMMARIZATION-SYSTEM/
 | Visual | Phát hiện cảnh, trích keyframe | PySceneDetect `ContentDetector` (mặc định); bộ nhận biết slide khi đặt `SCENE_SEGMENTER=slide` |
 | Semantic | OCR slide, hiểu nội dung ảnh | PaddleOCR, CLIP, Florence-2 (CPU); RT-DETR-R18vd + BoT-SORT (bật mặc định, tắt bằng `ENABLE_OBJECT_TRACKING=false`) |
 | Timeline | Alignment, chia chương, RAG | ChromaDB, cross-modal matching |
-| Text | Tóm tắt | Đầu ra `en` có GPU: LED, transcript xen OCR (`LED_INCLUDE_OCR`). Trường hợp còn lại: LLM qua OpenRouter hoặc Groq. LLM lỗi: tóm tắt trích xuất dự phòng. |
+| Text | Tóm tắt | Đầu ra `en` có GPU: LED, transcript xen OCR (`LED_INCLUDE_OCR`), chữ trong bảng/biểu đồ/hình được gom theo vùng phát hiện (`LED_OCR_LAYOUT`). Trường hợp còn lại: LLM qua OpenRouter hoặc Groq. LLM lỗi: tóm tắt trích xuất dự phòng. |
 
 ## 3. Hướng dẫn Cài đặt & Khởi chạy
 

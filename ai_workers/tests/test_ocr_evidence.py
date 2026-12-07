@@ -1,5 +1,8 @@
+import json
+
 from ai_workers.modules.summarization.ocr_evidence import (
     MAX_OCR_SHARE,
+    layout_units,
     merge_speech_and_ocr,
     split_ocr_lines,
 )
@@ -114,3 +117,99 @@ def test_split_ocr_lines_handles_pipe_and_newline():
     assert split_ocr_lines("A | B\nC") == ["A", "B", "C"]
     assert split_ocr_lines(None) == []
     assert split_ocr_lines("  spaced   out  |  ") == ["spaced out"]
+
+
+def _layout_slide(start, lines, elements):
+    """A keyframe as the worker stores it: OCR blocks in engine order plus slide elements."""
+    blocks = [{"line_index": i, "text": text} for i, text in enumerate(lines)]
+    return {
+        "start_seconds": start,
+        "ocr_text": " | ".join(lines),
+        "ocr_blocks": blocks,
+        "detected_objects": {"slide_elements": elements},
+    }
+
+
+def _element(label, indices, lines):
+    return {"label": label, "ocr_line_indices": indices, "text": " | ".join(lines[i] for i in indices)}
+
+
+LINES = ["Training results", "epoch", "loss", "1", "0.82", "10", "0.31", "Loss falls quickly"]
+TABLE = _element("table", [1, 2, 3, 4, 5, 6], LINES)
+
+
+def test_layout_groups_element_lines_where_its_first_line_sits():
+    utts = _utts(n=20)
+    source, stats = merge_speech_and_ocr(utts, [_layout_slide(0.0, LINES, [TABLE])], layout=True)
+    assert source.startswith(
+        "Slide: Training results. Table: epoch; loss; 1; 0.82; 10; 0.31. Loss falls quickly. "
+    )
+    assert stats["element_units"] == 1
+
+
+def test_layout_off_keeps_the_flat_lines():
+    utts = _utts(n=20)
+    slide = _layout_slide(0.0, ["Training results", "epoch loss", "Loss falls"], [])
+    flat, _ = merge_speech_and_ocr(utts, [{"start_seconds": 0.0, "ocr_text": slide["ocr_text"]}])
+    off, stats = merge_speech_and_ocr(utts, [_layout_slide(0.0, LINES, [TABLE])], layout=False)
+    assert "Table:" not in off and stats["element_units"] == 0
+    # No element owns a line: layout gives exactly the flat output.
+    same, _ = merge_speech_and_ocr(utts, [slide], layout=True)
+    assert same == flat
+
+
+def test_slide_without_ocr_blocks_falls_back_to_flat_text():
+    utts = _utts(n=20)
+    slide = {"start_seconds": 0.0, "ocr_text": "Heading | Body text",
+             "detected_objects": {"slide_elements": [{"label": "table", "ocr_line_indices": [1], "text": "Body text"}]}}
+    source, stats = merge_speech_and_ocr(utts, [slide], layout=True)
+    assert source.startswith("Slide: Heading. Body text. ")
+    assert stats["element_units"] == 0
+
+
+def test_element_without_words_is_dropped_like_noise():
+    lines = ["Accuracy over time", "0", "20", "40"]
+    units = layout_units({
+        "ocr_blocks": [{"line_index": i, "text": t} for i, t in enumerate(lines)],
+        "slide_elements": [_element("chart", [1, 2, 3], lines)],
+    })
+    assert units == [("Accuracy over time", False)]
+
+
+def test_labels_map_to_readable_prefixes():
+    lines = ["Network diagram input layer", "Photo of the lab bench"]
+    units = layout_units({
+        "ocr_blocks": [{"line_index": i, "text": t} for i, t in enumerate(lines)],
+        "slide_elements": [_element("illustration", [0], lines), _element("photo", [1], lines)],
+    })
+    assert units == [("Figure: Network diagram input layer", True), ("Photo: Photo of the lab bench", True)]
+
+
+def test_long_table_is_cut_to_the_slide_share():
+    cells = [f"cell{i}" for i in range(80)]
+    lines = ["Results table"] + cells
+    table = _element("table", list(range(1, 81)), lines)
+    utts = _utts(n=40)  # 800 words -> share 60 per slide
+    source, stats = merge_speech_and_ocr(utts, [_layout_slide(0.0, lines, [table])], layout=True)
+    block = source.split(" w0x0")[0]
+    assert block.startswith("Slide: Results table. Table: cell0; cell1;")
+    assert stats["ocr_words"] == 60 and stats["element_units"] == 1
+
+
+def test_repeated_table_on_next_keyframe_appears_once():
+    utts = _utts(n=20)
+    slides = [_layout_slide(0.0, LINES, [TABLE]), _layout_slide(50.0, LINES, [TABLE])]
+    source, stats = merge_speech_and_ocr(utts, slides, layout=True)
+    assert source.count("Table:") == 1 and stats["slides_used"] == 1
+
+
+def test_stored_json_fields_are_read():
+    utts = _utts(n=20)
+    live = _layout_slide(0.0, LINES, [TABLE])
+    stored = {
+        "start_seconds": 0.0,
+        "ocr_text": live["ocr_text"],
+        "ocr_blocks_json": json.dumps(live["ocr_blocks"]),
+        "detected_objects_json": json.dumps(live["detected_objects"]),
+    }
+    assert merge_speech_and_ocr(utts, [stored], layout=True) == merge_speech_and_ocr(utts, [live], layout=True)

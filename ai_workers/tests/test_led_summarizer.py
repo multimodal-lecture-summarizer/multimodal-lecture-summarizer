@@ -241,6 +241,23 @@ def test_ocr_disabled_feeds_plain_transcript(led_on, monkeypatch):
     assert "+ OCR" not in result["model_used"]
 
 
+def test_layout_flag_groups_slide_element_text(led_on, monkeypatch):
+    monkeypatch.setattr(worker_settings, "LED_INCLUDE_OCR", True)
+    lines = ["Notes", "step", "loss"]  # 30-word transcript: 6 OCR words fit
+    slide = {
+        "start_seconds": 0.0,
+        "ocr_text": " | ".join(lines),
+        "ocr_blocks": [{"line_index": i, "text": t} for i, t in enumerate(lines)],
+        "detected_objects": {"slide_elements": [{"label": "table", "ocr_line_indices": [1, 2], "text": "step | loss"}]},
+    }
+    monkeypatch.setattr(worker_settings, "LED_OCR_LAYOUT", True)
+    _, fake = _build_with([slide])
+    assert "Slide: Notes. Table: step; loss." in fake.sources[0]
+    monkeypatch.setattr(worker_settings, "LED_OCR_LAYOUT", False)
+    _, fake = _build_with([slide])
+    assert "Table:" not in fake.sources[0]
+
+
 def test_slides_without_ocr_feed_plain_transcript(led_on, monkeypatch):
     monkeypatch.setattr(worker_settings, "LED_INCLUDE_OCR", True)
     result, fake = _build_with([{"start_seconds": 5.0, "ocr_text": None}])

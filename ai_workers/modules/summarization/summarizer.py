@@ -492,6 +492,29 @@ def _count_labels(items: Any, counts: dict[str, int]) -> None:
             counts[label] = counts.get(label, 0) + 1
 
 
+def _detected_objects(slide: dict) -> Any:
+    """`detected_objects` from a live keyframe or the stored `detected_objects_json` (dict, list or None)."""
+    detected = slide.get("detected_objects") or slide.get("detected_objects_json")
+    if isinstance(detected, str):
+        try:
+            detected = json.loads(detected)
+        except json.JSONDecodeError:
+            detected = None
+    return detected
+
+
+def _dict_list(value: Any) -> list[dict]:
+    """A list of dicts from a live list or its stored JSON text; anything else is empty."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
 def object_counts_from_slide(slide: dict) -> dict[str, int]:
     """Read object counts from the current or legacy keyframe schema.
 
@@ -499,12 +522,7 @@ def object_counts_from_slide(slide: dict) -> dict[str, int]:
     `tracks_summary`. Slide elements (table, chart, photo, illustration) live only in
     `detected_objects.slide_elements` and are always added on top.
     """
-    detected = slide.get("detected_objects") or slide.get("detected_objects_json")
-    if isinstance(detected, str):
-        try:
-            detected = json.loads(detected)
-        except json.JSONDecodeError:
-            detected = None
+    detected = _detected_objects(slide)
 
     counts = _as_count_map(slide.get("object_counts")) or _as_count_map(slide.get("object_counts_json"))
     if not counts:
@@ -551,6 +569,7 @@ def normalize_slides(slides: list | None, default_duration: float = 25.0) -> lis
         keyframe_url = str(
             slide.get("keyframe_url") or slide.get("imageUrl") or slide.get("image_url") or ""
         ).strip()
+        detected = _detected_objects(slide)
         normalized.append({
             "start_seconds": start,
             "end_seconds": end,
@@ -559,6 +578,9 @@ def normalize_slides(slides: list | None, default_duration: float = 25.0) -> lis
             "keyframe_url": keyframe_url,
             "object_counts": object_counts_from_slide(slide),
             "start_timecode": str(slide.get("start_timecode") or slide.get("timecode") or "").strip(),
+            # Layout for the LED input: OCR lines in engine order and the slide elements that own some of them.
+            "ocr_blocks": _dict_list(slide.get("ocr_blocks") or slide.get("ocr_blocks_json")),
+            "slide_elements": _dict_list(detected.get("slide_elements")) if isinstance(detected, dict) else [],
         })
     return normalized
 
