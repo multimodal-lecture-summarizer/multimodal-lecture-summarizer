@@ -8,6 +8,11 @@ photo or illustration box are grouped into one labelled unit ("Table: epoch; los
 set where the element's first line sits in the OCR reading order. LED reads text only, so the
 boxes are used here to structure the text and never reach it as numbers. A slide without stored
 OCR boxes, or whose elements hold no text, gives exactly the flat output.
+
+Layout changes only the structure, not how much OCR gets in: cells with words go through the same
+video-wide dedup as flat lines, cell by cell, and an element covering most of the slide (often a
+background picture, or the whole slide detected as one figure) is not grouped, so its lines stay
+flat. Number-only cells (table values) are kept inside an element that still has a new word cell.
 """
 
 from __future__ import annotations
@@ -28,6 +33,11 @@ ELEMENT_PREFIXES = {"table": "Table:", "chart": "Chart:", "photo": "Photo:", "il
 # An element unit that does not fit the slide's word share is cut to the words left, as long as
 # the label and at least three words of its text fit; a shorter cut carries nothing useful.
 MIN_ELEMENT_WORDS = 4
+# Share of the slide area above which an element box is read as background, not as an element.
+MAX_ELEMENT_AREA = 0.6
+
+# A layout unit: (line, None) for a flat line, (prefix, cells) for an element.
+Unit = tuple[str, "list[str] | None"]
 
 
 def split_ocr_lines(ocr_text: str | None) -> list[str]:
@@ -47,8 +57,8 @@ def _clean(line: str) -> str:
     return line.rstrip(_TRAILING_PUNCT).strip()
 
 
-def _element_unit(element: dict) -> str | None:
-    """"Table: cell; cell; ..." from the OCR lines inside one element, or None if it holds no words.
+def _element_unit(element: dict) -> Unit | None:
+    """("Table:", [cell, ...]) from the OCR lines inside one element, or None if it holds no words.
 
     Cells keep numbers (table values matter) but an element with no word at all, such as the
     tick values of a chart axis, is dropped like any other noise line.
@@ -58,38 +68,75 @@ def _element_unit(element: dict) -> str | None:
     if not any(_HAS_WORD.search(cell) for cell in cells):
         return None
     label = str(element.get("label") or "").strip().lower()
-    prefix = ELEMENT_PREFIXES.get(label, f"{label.capitalize() or 'Element'}:")
-    return f"{prefix} {'; '.join(cells)}"
+    return ELEMENT_PREFIXES.get(label, f"{label.capitalize() or 'Element'}:"), cells
 
 
-def layout_units(slide: dict) -> list[tuple[str, bool]] | None:
-    """OCR of one normalized slide as (text, is_element) units in reading order.
+def _box_area(element: dict) -> float:
+    try:
+        x1, y1, x2, y2 = (float(v) for v in element.get("bbox_norm") or ())
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, x2 - x1) * max(0.0, y2 - y1)
+
+
+def layout_units(slide: dict) -> list[Unit] | None:
+    """OCR of one normalized slide as units in reading order: (line, None) or (prefix, cells).
 
     None when the slide has no OCR boxes or no element owns a line: the caller then uses the flat
     `ocr_text` lines. Lines outside every element keep PaddleOCR's order (top to bottom, left to
-    right); an element takes the place of its first line.
+    right); an element takes the place of its first line. An element covering more than
+    MAX_ELEMENT_AREA of the slide owns nothing, so its lines stay flat.
     """
     blocks = slide.get("ocr_blocks") or []
     elements = slide.get("slide_elements") or []
     owner: dict[Any, int] = {}
     for position, element in enumerate(elements):
+        if _box_area(element) > MAX_ELEMENT_AREA:
+            continue
         for index in element.get("ocr_line_indices") or []:
             owner.setdefault(index, position)
     if not blocks or not owner:
         return None
 
-    units: list[tuple[str, bool]] = []
+    units: list[Unit] = []
     placed: set[int] = set()
     for block in blocks:
         position = owner.get(block.get("line_index"))
         if position is None:
-            units.extend((line, False) for line in _usable_lines(block.get("text")))
+            units.extend((line, None) for line in _usable_lines(block.get("text")))
         elif position not in placed:
             placed.add(position)
             unit = _element_unit(elements[position])
             if unit:
-                units.append((unit, True))
+                units.append(unit)
     return units
+
+
+def _fresh_text(unit: Unit, seen: set[str]) -> str | None:
+    """The unit's text without what an earlier line or cell already said, or None if nothing new.
+
+    Word lines and word cells share one casefolded `seen` set, so a title read flat on one keyframe
+    and inside a figure on the next counts once. A number-only cell is not deduped, but it is kept
+    only in an element that still adds a new word cell.
+    """
+    text, cells = unit
+    if cells is None:
+        key = text.casefold()
+        if key in seen:
+            return None
+        seen.add(key)
+        return text
+    kept: list[str] = []
+    new_word = False
+    for cell in cells:
+        if _HAS_WORD.search(cell):
+            key = cell.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            new_word = True
+        kept.append(cell)
+    return f"{text} {'; '.join(kept)}" if new_word else None
 
 
 def _utterance_start(utterance: dict, fallback: float) -> float:
@@ -123,13 +170,12 @@ def merge_speech_and_ocr(
     for slide in normalize_slides(slides):
         units = layout_units(slide) if layout else None
         if units is None:
-            units = [(line, False) for line in _usable_lines(slide["ocr_text"])]
+            units = [(line, None) for line in _usable_lines(slide["ocr_text"])]
         fresh: list[tuple[str, bool]] = []
-        for line, is_element in units:
-            key = line.casefold()
-            if key not in seen:
-                seen.add(key)
-                fresh.append((line, is_element))
+        for unit in units:
+            text = _fresh_text(unit, seen)
+            if text is not None:
+                fresh.append((text, unit[1] is not None))
         if fresh:
             per_slide.append((slide["start_seconds"], fresh))
     if not per_slide:

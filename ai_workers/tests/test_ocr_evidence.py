@@ -173,7 +173,7 @@ def test_element_without_words_is_dropped_like_noise():
         "ocr_blocks": [{"line_index": i, "text": t} for i, t in enumerate(lines)],
         "slide_elements": [_element("chart", [1, 2, 3], lines)],
     })
-    assert units == [("Accuracy over time", False)]
+    assert units == [("Accuracy over time", None)]
 
 
 def test_labels_map_to_readable_prefixes():
@@ -182,7 +182,7 @@ def test_labels_map_to_readable_prefixes():
         "ocr_blocks": [{"line_index": i, "text": t} for i, t in enumerate(lines)],
         "slide_elements": [_element("illustration", [0], lines), _element("photo", [1], lines)],
     })
-    assert units == [("Figure: Network diagram input layer", True), ("Photo: Photo of the lab bench", True)]
+    assert units == [("Figure:", ["Network diagram input layer"]), ("Photo:", ["Photo of the lab bench"])]
 
 
 def test_long_table_is_cut_to_the_slide_share():
@@ -201,6 +201,45 @@ def test_repeated_table_on_next_keyframe_appears_once():
     slides = [_layout_slide(0.0, LINES, [TABLE]), _layout_slide(50.0, LINES, [TABLE])]
     source, stats = merge_speech_and_ocr(utts, slides, layout=True)
     assert source.count("Table:") == 1 and stats["slides_used"] == 1
+
+
+def test_element_cells_are_deduped_against_earlier_lines():
+    utts = _utts(n=20)
+    first = _layout_slide(0.0, ["Model overview", "Encoder block"], [])
+    lines = ["Model overview", "Encoder block", "Decoder block"]
+    figure = _element("illustration", [0, 1, 2], lines)
+    source, stats = merge_speech_and_ocr(utts, [first, _layout_slide(50.0, lines, [figure])], layout=True)
+    assert source.count("Model overview") == 1 and source.count("Encoder block") == 1
+    assert "Slide: Figure: Decoder block." in source
+    assert stats["element_units"] == 1
+
+
+def test_element_with_only_seen_words_is_dropped_even_with_new_numbers():
+    utts = _utts(n=20)
+    lines = ["Training results", "epoch", "loss", "2", "0.55"]
+    later = _layout_slide(50.0, lines, [_element("table", [1, 2, 3, 4], lines)])
+    source, stats = merge_speech_and_ocr(utts, [_layout_slide(0.0, LINES, [TABLE]), later], layout=True)
+    assert source.count("Table:") == 1 and "0.55" not in source
+    assert stats["slides_used"] == 1
+
+
+def test_numeric_cells_stay_in_an_element_with_a_new_word():
+    utts = _utts(n=20)
+    lines = ["Training results", "epoch", "accuracy", "1", "0.82"]
+    later = _layout_slide(50.0, lines, [_element("table", [1, 2, 3, 4], lines)])
+    source, _ = merge_speech_and_ocr(utts, [_layout_slide(0.0, LINES, [TABLE]), later], layout=True)
+    assert "Slide: Table: accuracy; 1; 0.82." in source
+
+
+def test_element_covering_most_of_the_slide_is_not_grouped():
+    lines = ["Lab tour", "Bench one", "Bench two"]
+    slide = {
+        "ocr_blocks": [{"line_index": i, "text": t} for i, t in enumerate(lines)],
+        "slide_elements": [dict(_element("photo", [0, 1, 2], lines), bbox_norm=[0.0, 0.0, 1.0, 0.9])],
+    }
+    assert layout_units(slide) is None
+    slide["slide_elements"].append(dict(_element("photo", [2], lines), bbox_norm=[0.5, 0.5, 0.9, 0.9]))
+    assert layout_units(slide) == [("Lab tour", None), ("Bench one", None), ("Photo:", ["Bench two"])]
 
 
 def test_stored_json_fields_are_read():
