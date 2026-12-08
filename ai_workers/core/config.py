@@ -123,6 +123,10 @@ class WorkerSettings(BaseSettings):
     LED_MODEL_REVISION: str = "0f8b26971c44af9d4e21edd17ccb5e000f22dac1"
     # Interleave cleaned slide OCR into the LED input; false restores transcript-only input.
     LED_INCLUDE_OCR: bool = True
+    # With LED_INCLUDE_OCR: group the OCR lines inside each detected slide element (table, chart,
+    # photo, illustration) into one labelled unit ("Table: ..."). Needs SLIDE_ELEMENT_DETECTOR_WEIGHTS;
+    # without elements the input is the flat OCR. false restores the flat OCR for ablation runs.
+    LED_OCR_LAYOUT: bool = True
     # Minimum new tokens for LED's final note only (map/reduce notes unchanged); 0 = benchmarked v1 profile.
     # 128 chosen on the 10-shortest batch: with 0, 3/10 summaries stopped under 60 words; the arXiv
     # padding that a forced length adds is removed by led_cleanup.

@@ -302,11 +302,12 @@ def build_led_result(
         try:
             from ai_workers.modules.summarization.ocr_evidence import merge_speech_and_ocr
 
-            source, stats = merge_speech_and_ocr(utterances, slides)
+            source, stats = merge_speech_and_ocr(utterances, slides, layout=worker_settings.LED_OCR_LAYOUT)
             ocr_words = stats["ocr_words"]
             _say(
                 f"Đầu vào LED: {stats['transcript_words']} từ lời giảng, "
-                f"{ocr_words} từ OCR từ {stats['slides_used']} slide."
+                f"{ocr_words} từ OCR từ {stats['slides_used']} slide, "
+                f"{stats['element_units']} vùng bảng/biểu đồ/hình."
             )
         except Exception as err:
             source, ocr_words = transcript, 0

@@ -585,6 +585,12 @@ def process_video(self, job_id: str, video_path: str, config_stack: str = "hybri
                     "caption": caption,
                     "transcript": scene.get("script", ""),
                     "ocr_text": scene.get("ocr_text", ""),
+                    # Line order and text only: LED groups the lines each slide element owns.
+                    "ocr_blocks": [
+                        {"line_index": b.get("line_index"), "text": b.get("text", "")}
+                        for b in scene.get("ocr_blocks") or []
+                        if isinstance(b, dict)
+                    ],
                     "blur_score": scene.get("blur_score"),
                     "importanceScore": scene.get("importanceScore", 0.8),
                     "detected_objects": scene.get("detected_objects"),
